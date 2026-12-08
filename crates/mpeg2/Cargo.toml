@@ -1,0 +1,12 @@
+[package]
+name = "oxideviewer-mpeg2"
+description = "MPEG-2 / MPEG-1 video decoder vendored from ArtCraft's craft-libs (crates/video/src/mpeg2 at af2b8cfe), see README.md."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The vendored code keeps its upstream licence, not the workspace's.
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true

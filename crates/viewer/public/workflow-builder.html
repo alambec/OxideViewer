@@ -1,0 +1,3139 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>OxideViewer by Alambec · Workflow builder</title>
+    <style>
+      :root {
+        --bg: #000;
+        --bg-deep: #090c29;
+        --panel: #151a3b;
+        --panel-light: #1f2552;
+        --border: #3a3f99;
+        --accent: #5acce6;
+        --accent-dim: #348cfd;
+        --text: #e1e1e1;
+        --text-dim: #9aa0c3;
+        --danger: #f16a6a;
+        --warning: #f5b342;
+        --ok: #6fd39a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg-deep);
+        color: var(--text);
+        font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      a {
+        color: var(--accent);
+      }
+      code,
+      pre,
+      .mono {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 12px;
+      }
+      code {
+        background: var(--panel-light);
+        padding: 1px 4px;
+        border-radius: 3px;
+      }
+      header.top {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        height: 48px;
+        padding: 0 16px;
+        background: var(--bg-deep);
+        border-bottom: 1px solid var(--panel-light);
+        position: sticky;
+        top: 0;
+        z-index: 5;
+      }
+      /* As the viewer's top bar (.topbar): mark and name, settings gear. */
+      header.top h1 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      header.top .logo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        letter-spacing: 0.5px;
+        color: var(--accent);
+        text-decoration: none;
+      }
+      header.top .logo-mark {
+        flex: none;
+      }
+      header.top .wordmark {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.4em;
+        white-space: nowrap;
+      }
+      header.top .wordmark-by {
+        font-size: 0.6em;
+        font-weight: 500;
+        letter-spacing: 0.3px;
+        color: var(--text-dim);
+      }
+      header.top .page-title {
+        color: var(--text);
+        font-size: 16px;
+        font-weight: 400;
+      }
+      header.top .settings-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        color: var(--text-dim);
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 6px;
+      }
+      header.top .settings-toggle:hover,
+      header.top .settings-toggle[aria-expanded="true"] {
+        color: var(--text);
+        background: var(--panel);
+        border-color: var(--panel-light);
+      }
+      dialog.settings {
+        width: min(380px, calc(100vw - 40px));
+        padding: 20px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg-deep);
+        color: var(--text);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+      }
+      dialog.settings::backdrop {
+        background: rgba(0, 0, 0, 0.55);
+      }
+      dialog.settings h3 {
+        margin: 0 0 14px;
+        font-size: 15px;
+      }
+      .settings-list {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        align-items: center;
+        gap: 12px 16px;
+        margin: 0 0 16px;
+        font-size: 13px;
+      }
+      .settings-list dt {
+        color: var(--text-dim);
+      }
+      .settings-list dd {
+        margin: 0;
+      }
+      .settings-list select {
+        min-width: 140px;
+      }
+      dialog.settings .actions {
+        display: flex;
+        justify-content: flex-end;
+      }
+      header.top .spacer {
+        flex: 1;
+      }
+      button,
+      .button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        color: var(--text);
+      }
+      button,
+      .button {
+        background: var(--panel-light);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 5px 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+      }
+      button:hover:not(:disabled),
+      .button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.primary {
+        background: var(--accent-dim);
+        border-color: var(--accent-dim);
+        color: #fff;
+      }
+      button.primary:hover:not(:disabled) {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #000;
+      }
+      button.ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--text-dim);
+        padding: 3px 6px;
+      }
+      button.ghost:hover:not(:disabled) {
+        background: var(--panel-light);
+        border-color: transparent;
+      }
+      button.danger:hover:not(:disabled) {
+        color: var(--danger);
+        border-color: var(--danger);
+      }
+      input[type="text"],
+      input[type="password"],
+      input:not([type]),
+      select,
+      textarea {
+        background: var(--panel);
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        padding: 5px 8px;
+        min-width: 0;
+      }
+      input:focus,
+      select:focus,
+      textarea:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      textarea {
+        resize: vertical;
+        width: 100%;
+      }
+      input[type="color"] {
+        width: 34px;
+        height: 28px;
+        padding: 0 2px;
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        background: var(--panel);
+      }
+      .lang select {
+        padding: 3px 6px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+        gap: 20px;
+        padding: 20px;
+        max-width: 1500px;
+        margin: 0 auto;
+      }
+      .intro {
+        grid-column: 1 / -1;
+      }
+      .intro p {
+        margin: 6px 0;
+        color: var(--text-dim);
+        max-width: 980px;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin: 14px 0 6px;
+      }
+      .step {
+        background: var(--panel);
+        border: 1px solid var(--panel-light);
+        border-radius: 6px;
+        padding: 10px 12px;
+      }
+      .step b {
+        display: block;
+        color: var(--accent);
+        margin-bottom: 2px;
+      }
+      .step span {
+        color: var(--text-dim);
+        font-size: 13px;
+      }
+      section.card {
+        background: var(--panel);
+        border: 1px solid var(--panel-light);
+        border-radius: 6px;
+        padding: 14px 16px;
+        margin-bottom: 16px;
+      }
+      section.card > h2 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-dim);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      section.card > h2 .grow {
+        flex: 1;
+      }
+      section.card > h2 button,
+      section.card > h2 .button {
+        text-transform: none;
+        letter-spacing: normal;
+        font-weight: 400;
+        font-size: 13px;
+        color: var(--text);
+      }
+      section.card > h2 button.primary {
+        color: #fff;
+      }
+      .field {
+        display: grid;
+        grid-template-columns: 150px minmax(0, 1fr);
+        align-items: center;
+        gap: 6px 12px;
+        margin-bottom: 8px;
+      }
+      .field > label {
+        color: var(--text-dim);
+      }
+      .field .help {
+        grid-column: 2;
+        font-size: 12px;
+        color: var(--text-dim);
+        margin-top: -4px;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--panel-light);
+        border: 1px solid var(--panel-light);
+        border-radius: 999px;
+        padding: 2px 10px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .chip input {
+        margin: 0;
+      }
+      .chip.on {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      select.other-modality {
+        border-radius: 999px;
+        padding: 2px 8px;
+        color: var(--text-dim);
+        background: transparent;
+        border-color: var(--panel-light);
+        cursor: pointer;
+        /* As wide as « Other… »; the open list shows the whole meanings. */
+        width: 110px;
+      }
+      select.other-modality:hover,
+      select.other-modality:focus {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      select.other-modality option {
+        background: var(--panel);
+        color: var(--text);
+      }
+      .question {
+        border: 1px solid var(--panel-light);
+        border-left: 3px solid var(--border);
+        border-radius: 6px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        background: var(--bg-deep);
+      }
+      .question.label-question {
+        border-left-color: var(--accent);
+      }
+      .question-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .question-head .num {
+        font-weight: 600;
+        color: var(--accent);
+        min-width: 28px;
+      }
+      .question-head .meaning {
+        flex: 1;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+      }
+      .row > .lbl {
+        color: var(--text-dim);
+        font-size: 12px;
+        min-width: 110px;
+      }
+      .codes {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .codes input.mono {
+        width: 150px;
+      }
+      table.choices .codes {
+        flex-wrap: wrap;
+      }
+      table.choices .codes input.mono {
+        width: auto;
+        flex: 1 1 90px;
+        min-width: 60px;
+      }
+      .codes .auto {
+        font-size: 12px;
+        color: var(--text-dim);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      table.choices {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 4px 0 6px;
+        /* Columns from the header: the answer column takes what is left and
+           its text wraps, the table never gets wider than its question. */
+        table-layout: fixed;
+      }
+      table.choices th.col-colour {
+        width: 48px;
+      }
+      table.choices th.col-code {
+        width: 42%;
+      }
+      table.choices th.col-actions {
+        width: 92px;
+      }
+      table.choices th {
+        text-align: left;
+        font-weight: 500;
+        font-size: 12px;
+        color: var(--text-dim);
+        padding: 2px 4px;
+      }
+      table.choices td {
+        padding: 3px 4px;
+        vertical-align: middle;
+      }
+      table.choices td input[type="text"] {
+        width: 100%;
+      }
+      table.choices td.code {
+        width: 46%;
+      }
+      table.choices td.narrow {
+        width: 1%;
+        white-space: nowrap;
+      }
+      .conditions {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed var(--panel-light);
+      }
+      .condition {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin: 4px 0;
+        flex-wrap: wrap;
+      }
+      .condition select {
+        max-width: 280px;
+      }
+      .muted {
+        color: var(--text-dim);
+        font-size: 12px;
+      }
+      details.advanced > summary {
+        cursor: pointer;
+        color: var(--text-dim);
+        font-size: 12px;
+        margin: 4px 0;
+      }
+      aside.side {
+        position: sticky;
+        top: 66px;
+        align-self: start;
+        max-height: calc(100vh - 86px);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      aside.side section.card {
+        margin: 0;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .issues {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        font-size: 13px;
+      }
+      .issues li {
+        padding: 2px 0 2px 18px;
+        position: relative;
+      }
+      .issues li::before {
+        position: absolute;
+        left: 0;
+      }
+      .issues li.error {
+        color: var(--danger);
+      }
+      .issues li.error::before {
+        content: "✕";
+      }
+      .issues li.warning {
+        color: var(--warning);
+      }
+      .issues li.warning::before {
+        content: "!";
+        font-weight: 700;
+        left: 4px;
+      }
+      .issues li.ok {
+        color: var(--ok);
+      }
+      .issues li.ok::before {
+        content: "✓";
+      }
+      pre.json {
+        margin: 0;
+        background: var(--bg);
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        padding: 10px;
+        overflow: auto;
+        max-height: 42vh;
+        white-space: pre;
+      }
+      .json-card {
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .tabs {
+        display: flex;
+        gap: 0;
+        border-bottom: 1px solid var(--panel-light);
+        margin: -4px 0 10px;
+      }
+      .tabs button {
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        color: var(--text-dim);
+        padding: 6px 10px;
+      }
+      .tabs button.active {
+        color: var(--accent);
+        box-shadow: inset 0 -2px 0 var(--accent);
+      }
+      .try .q {
+        margin-bottom: 8px;
+      }
+      .try .q label {
+        display: block;
+        font-size: 12px;
+        color: var(--text-dim);
+        margin-bottom: 2px;
+      }
+      .try .q select {
+        width: 100%;
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 6px;
+        vertical-align: middle;
+      }
+      .guide h3 {
+        font-size: 14px;
+        margin: 14px 0 4px;
+        color: var(--text);
+      }
+      .guide p,
+      .guide li {
+        color: var(--text-dim);
+      }
+      .guide pre {
+        background: var(--bg);
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        padding: 10px;
+        overflow: auto;
+      }
+      .guide table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+      }
+      .guide th,
+      .guide td {
+        border-top: 1px solid var(--panel-light);
+        text-align: left;
+        padding: 4px 6px;
+        vertical-align: top;
+      }
+      .guide th {
+        color: var(--text-dim);
+        font-weight: 500;
+      }
+      .toast {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--panel-light);
+        border: 1px solid var(--accent);
+        color: var(--text);
+        padding: 8px 14px;
+        border-radius: 6px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+      .toast.shown {
+        opacity: 1;
+      }
+      .toast.error {
+        border-color: var(--danger);
+      }
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .empty {
+        color: var(--text-dim);
+        font-style: italic;
+        padding: 10px 0;
+      }
+      /* A text with its standard-code button (or the code chosen). */
+      .with-code {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .with-code > input,
+      .with-code > textarea {
+        flex: 1 1 180px;
+        min-width: 0;
+      }
+      /* Answers and questions wrap instead of overflowing their column; the
+         code chosen goes under the text when they do not fit side by side. */
+      .with-code {
+        flex-wrap: wrap;
+      }
+      textarea.wrap-text {
+        display: block;
+        resize: none;
+        overflow: hidden;
+        width: auto;
+        line-height: 1.4;
+        overflow-wrap: break-word;
+      }
+      .question-head .with-code {
+        flex: 1;
+      }
+      button.code-pick {
+        flex: none;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      button.code-pick.needed {
+        color: var(--warning);
+        border-color: rgba(245, 179, 66, 0.55);
+      }
+      .code-holder {
+        flex: none;
+        display: inline-flex;
+      }
+      .code-pill {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid var(--accent-dim);
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .code-pill button {
+        background: transparent;
+        border: none;
+        border-radius: 999px;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 11px;
+        color: var(--accent);
+        padding: 2px 4px 2px 9px;
+      }
+      .code-pill button.clear {
+        color: var(--text-dim);
+        padding: 2px 8px 2px 4px;
+      }
+      .code-pill button.clear:hover:not(:disabled) {
+        color: var(--danger);
+      }
+      dialog.picker {
+        width: min(760px, calc(100vw - 40px));
+        max-height: calc(100vh - 60px);
+        /* Near the top: the dialog does not jump when the results change. */
+        margin: 8vh auto auto;
+        padding: 0;
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+      }
+      dialog.picker[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      dialog.picker::backdrop {
+        background: rgba(0, 0, 0, 0.55);
+      }
+      .picker-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px 0;
+      }
+      .picker-head h3 {
+        margin: 0;
+        font-size: 15px;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .picker-body {
+        padding: 10px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-height: 0;
+        flex: 1;
+      }
+      .picker .tabs {
+        margin: 0;
+      }
+      .picker-search {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .picker-search input[type="search"] {
+        flex: 1 1 260px;
+        background: var(--bg-deep);
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        padding: 6px 10px;
+        min-width: 0;
+      }
+      .picker-search input[type="search"]:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      .picker-search select {
+        max-width: 240px;
+      }
+      .picker [hidden] {
+        display: none !important;
+      }
+      .picker-settings {
+        display: flex;
+        gap: 6px 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--text-dim);
+      }
+      .picker-settings input {
+        flex: 1 1 220px;
+      }
+      .picker-results {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        overflow: auto;
+        min-height: 120px;
+        max-height: 46vh;
+        border: 1px solid var(--panel-light);
+        border-radius: 4px;
+        background: var(--bg-deep);
+      }
+      .picker-results li {
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--panel-light);
+        cursor: pointer;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 10px;
+      }
+      .picker-results li:last-child {
+        border-bottom: none;
+      }
+      .picker-results li:hover,
+      .picker-results li.current {
+        background: var(--panel-light);
+      }
+      .picker-results li.current {
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      .picker-results .meaning {
+        font-weight: 500;
+      }
+      .picker-results .code {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 12px;
+        color: var(--accent);
+        text-align: right;
+      }
+      .picker-results .groups {
+        grid-column: 1 / -1;
+        font-size: 11px;
+        color: var(--text-dim);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .picker-results .note {
+        cursor: default;
+        display: block;
+        color: var(--text-dim);
+        font-style: italic;
+      }
+      .picker-results .note:hover {
+        background: none;
+      }
+      .picker-results .note.error {
+        color: var(--danger);
+        font-style: normal;
+      }
+      .picker-foot {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 10px 16px 12px;
+        border-top: 1px solid var(--panel-light);
+        font-size: 12px;
+      }
+      .picker-foot .grow {
+        flex: 1;
+      }
+      .picker-foot label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--text-dim);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>
+        <a class="logo" href="./" data-testid="builder-home" data-i18n-title="home">
+          <svg class="logo-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
+            <defs>
+              <mask id="logo-crosshair">
+                <rect width="64" height="64" fill="#fff" />
+                <path d="M17.5 24.3L27.6 28.3M36.4 31.7L46.5 35.7M46.5 24.3L36.4 28.3M27.6 31.7L17.5 35.7" stroke="#000" stroke-width="2.4" />
+              </mask>
+            </defs>
+            <path d="M9.1 22A25 25 0 0 1 54.9 22M12 47A25 25 0 0 0 52 47" fill="none" stroke="#e1e1e1" stroke-width="3.2" />
+            <path d="M4 38L8 38L32 47L56 38L60 38L32 50.6Z" fill="#e1e1e1" />
+            <path d="M4 30L32 19L60 30L32 41Z" fill="#d4622a" mask="url(#logo-crosshair)" />
+          </svg>
+          <span class="wordmark">OxideViewer <small class="wordmark-by">by Alambec</small></span>
+        </a>
+        <span class="page-title" data-i18n="title">· Workflow builder</span>
+      </h1>
+      <div class="spacer"></div>
+      <button
+        type="button"
+        class="settings-toggle"
+        id="settings-toggle"
+        data-testid="builder-settings"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        data-i18n-title="settings"
+        data-i18n-aria="settings"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+    </header>
+    <dialog class="settings" id="settings" data-testid="builder-settings-dialog" aria-labelledby="settings-title">
+      <h3 id="settings-title" data-i18n="settings">Settings</h3>
+      <dl class="settings-list">
+        <dt><label for="lang" data-i18n="language">Language</label></dt>
+        <dd>
+          <select id="lang" data-testid="builder-lang">
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+          </select>
+        </dd>
+      </dl>
+      <div class="actions">
+        <button type="button" id="settings-close" data-testid="builder-settings-close" data-i18n="close">Close</button>
+      </div>
+    </dialog>
+
+    <main>
+      <div class="intro">
+        <p data-i18n="intro1"></p>
+        <p data-i18n="intro2"></p>
+        <div class="steps">
+          <div class="step"><b data-i18n="step1t"></b><span data-i18n="step1"></span></div>
+          <div class="step"><b data-i18n="step2t"></b><span data-i18n="step2"></span></div>
+          <div class="step"><b data-i18n="step3t"></b><span data-i18n="step3"></span></div>
+          <div class="step"><b data-i18n="step4t"></b><span data-i18n="step4"></span></div>
+        </div>
+      </div>
+
+      <div class="editor">
+        <section class="card">
+          <h2><span class="grow" data-i18n="workflowCard"></span>
+            <label class="button" data-testid="builder-import-label">
+              <span data-i18n="importJson"></span>
+              <input type="file" id="import" class="visually-hidden" accept=".json,.js,application/json" data-testid="builder-import" />
+            </label>
+            <button type="button" id="example" data-testid="builder-example" data-i18n="example"></button>
+            <button type="button" id="reset" class="danger" data-testid="builder-reset" data-i18n="reset"></button>
+          </h2>
+          <div class="field">
+            <label for="name" data-i18n="name"></label>
+            <input id="name" data-testid="builder-name" />
+            <div class="help" data-i18n="nameHelp"></div>
+          </div>
+          <div class="field">
+            <label for="description" data-i18n="description"></label>
+            <textarea id="description" rows="2" data-testid="builder-description"></textarea>
+            <div class="help" data-i18n="descriptionHelp"></div>
+          </div>
+          <div class="field">
+            <label data-i18n="modalities"></label>
+            <div class="chips" id="modalities"></div>
+            <div class="help" data-i18n="modalitiesHelp"></div>
+          </div>
+          <div class="field">
+            <label data-i18n="ontology"></label>
+            <div>
+              <label class="chip" id="require-ontology-chip">
+                <input type="checkbox" id="require-ontology" data-testid="builder-require-ontology" />
+                <span data-i18n="requireOntology"></span>
+              </label>
+            </div>
+            <div class="help" data-i18n="requireOntologyHelp"></div>
+          </div>
+          <details class="advanced">
+            <summary data-i18n="advanced"></summary>
+            <div class="field">
+              <label data-i18n="codesShown"></label>
+              <label class="chip" id="show-codes-chip">
+                <input type="checkbox" id="show-codes" data-testid="builder-show-codes" />
+                <span data-i18n="showCodes"></span>
+              </label>
+              <div class="help" data-i18n="showCodesHelp"></div>
+            </div>
+            <div class="field">
+              <label for="scheme" data-i18n="scheme"></label>
+              <input id="scheme" class="mono" data-testid="builder-scheme" />
+              <div class="help" data-i18n="schemeHelp"></div>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <h2><span class="grow" data-i18n="questionsCard"></span>
+            <button type="button" class="primary" id="add-question" data-testid="builder-add-question" data-i18n="addQuestion"></button>
+          </h2>
+          <div id="questions"></div>
+        </section>
+
+        <section class="card guide" id="guide">
+          <h2 data-i18n="guideCard"></h2>
+          <div data-i18n-html="guide"></div>
+        </section>
+      </div>
+
+      <aside class="side">
+        <section class="card">
+          <h2 data-i18n="checkCard"></h2>
+          <ul class="issues" id="issues" data-testid="builder-issues"></ul>
+          <div class="actions" style="margin-top: 10px">
+            <button type="button" class="primary" id="download" data-testid="builder-download" data-i18n="download"></button>
+            <button type="button" id="copy" data-testid="builder-copy" data-i18n="copy"></button>
+          </div>
+        </section>
+        <section class="card json-card">
+          <div class="tabs" role="tablist">
+            <button type="button" class="active" data-tab="json" data-testid="builder-tab-json" data-i18n="tabJson"></button>
+            <button type="button" data-tab="try" data-testid="builder-tab-try" data-i18n="tabTry"></button>
+          </div>
+          <pre class="json" id="json" data-testid="builder-json"></pre>
+          <div class="try" id="try" hidden data-testid="builder-try"></div>
+        </section>
+      </aside>
+    </main>
+    <div class="toast" id="toast" role="status"></div>
+
+    <dialog class="picker" id="picker" data-testid="code-picker" aria-labelledby="picker-title">
+      <div class="picker-head">
+        <h3 id="picker-title" data-testid="code-picker-title"></h3>
+        <button type="button" class="ghost" id="picker-close" data-testid="code-picker-close" aria-label="Close">✕</button>
+      </div>
+      <div class="picker-body">
+        <div class="tabs" role="tablist">
+          <button type="button" class="active" data-source="catalog" data-testid="code-source-catalog" data-i18n="sourceCatalog"></button>
+          <button type="button" data-source="snomed" data-testid="code-source-snomed" data-i18n="sourceSnomed"></button>
+          <button type="button" data-source="radlex" data-testid="code-source-radlex" data-i18n="sourceRadlex"></button>
+        </div>
+        <div class="picker-search">
+          <input type="search" id="picker-query" data-testid="code-search" autocomplete="off" />
+          <select id="picker-scheme" data-testid="code-scheme-filter">
+            <option value="" data-i18n="allSchemes"></option>
+            <option value="SCT">SNOMED CT</option>
+            <option value="RADLEX">RadLex</option>
+          </select>
+          <select id="picker-group" data-testid="code-group-filter"></select>
+        </div>
+        <div class="picker-settings" id="picker-snomed-settings" hidden>
+          <label for="picker-snomed-via" data-i18n="snomedVia"></label>
+          <select id="picker-snomed-via" data-testid="code-snomed-via">
+            <option value="fhir" data-i18n="viaFhir"></option>
+            <option value="bioportal" data-i18n="viaBioportal"></option>
+          </select>
+        </div>
+        <div class="picker-settings" id="picker-fhir-settings" hidden>
+          <label for="picker-fhir" data-i18n="fhirServer"></label>
+          <input id="picker-fhir" class="mono" data-testid="code-fhir-server" />
+          <span data-i18n="fhirHelp"></span>
+        </div>
+        <div class="picker-settings" id="picker-bioportal-settings" hidden>
+          <label for="picker-bioportal" data-i18n="bioportalKey"></label>
+          <input id="picker-bioportal" class="mono" type="password" autocomplete="off" data-testid="code-bioportal-key" />
+          <span data-i18n-html="bioportalHelp"></span>
+        </div>
+        <ul class="picker-results" id="picker-results" role="listbox" data-testid="code-results"></ul>
+      </div>
+      <div class="picker-foot">
+        <label><input type="checkbox" id="picker-replace" data-testid="code-replace-text" /> <span data-i18n="replaceText"></span></label>
+        <span class="grow"></span>
+        <a href="https://browser.ihtsdotools.org/" target="_blank" rel="noopener noreferrer" data-i18n="snomedBrowser"></a>
+        <a href="https://radlex.org/" target="_blank" rel="noopener noreferrer" data-i18n="radlexBrowser"></a>
+      </div>
+    </dialog>
+
+    <script>
+      "use strict";
+
+      // ---------------------------------------------------------------
+      // Texts (English, French and German), following the viewer's language.
+      // ---------------------------------------------------------------
+      const TEXTS = {
+        en: {
+          title: "· Workflow builder",
+          settings: "Settings",
+          home: "OxideViewer: back to the study list",
+          ontology: "Ontology codes",
+          requireOntology: "Require RadLex or SNOMED CT codes",
+          requireOntologyHelp:
+            "Unticked by default. Ticked, the workflow is valid only once every answer has a RadLex or SNOMED CT code (« Code… » button).",
+          errOntology: "Question {q}: answer(s) {c} without a RadLex or SNOMED CT code.",
+          language: "Language",
+          intro1:
+            "A segmentation workflow is a questionnaire answered for each segment (or each zone of a slide). The answers are stored as a DICOM SR next to the DICOM SEG (or ANN). The answer to the label question names and colours the segment.",
+          intro2:
+            "Build the workflow below without writing any code, check it, then download the JSON file and import it in the viewer.",
+          step1t: "1. Describe",
+          step1: "Name, description shown in the viewer, modalities it applies to.",
+          step2t: "2. Ask",
+          step2: "Add the questions and their answers; mark the one naming the segment.",
+          step3t: "3. Check",
+          step3: "Fix what the check reports and try the questionnaire on the right.",
+          step4t: "4. Use",
+          step4: "Download the file, then « Import a workflow… » in the viewer's Workflow tab.",
+          workflowCard: "Workflow",
+          importJson: "Open a JSON file…",
+          example: "Example",
+          reset: "Start over",
+          name: "Name",
+          nameHelp: "Shown in the viewer's workflow list.",
+          description: "Description",
+          descriptionHelp: "Optional. Replaces the default summary (« n question(s) per segment… ») whatever the language.",
+          modalities: "Modalities",
+          modalitiesHelp:
+            "Series the workflow is offered for. None ticked: every series but slides. SM: whole slides (zones instead of segments).",
+          other: "Other…",
+          otherPrompt: "DICOM modality (e.g. US):",
+          otherModality: "Add another DICOM modality",
+          otherTyped: "Another code…",
+          advanced: "Advanced: codes",
+          codesShown: "Codes",
+          showCodes: "Show and edit the codes",
+          showCodesHelp: "Hidden, they are generated from the texts (a file opened here keeps its own).",
+          scheme: "Local coding scheme",
+          schemeHelp:
+            "Coding Scheme Designator of the codes generated from the texts (DICOM private schemes start with 99). Codes typed by hand (SNOMED CT: SCT, RadLex…) are kept as they are.",
+          questionsCard: "Questions",
+          addQuestion: "+ Question",
+          guideCard: "Guide: the workflow file",
+          check: "Check",
+          checkCard: "Check and download",
+          download: "Download the JSON",
+          copy: "Copy",
+          copied: "Copied to the clipboard",
+          downloaded: "Downloaded: ",
+          tabJson: "JSON",
+          tabTry: "Try it",
+          question: "Question",
+          questionText: "Question (meaning of the concept)",
+          questionLabel: "Displayed text",
+          questionLabelHelp: "optional, shown instead of the meaning",
+          isLabel: "Names and colours the segment",
+          code: "Code",
+          value: "value",
+          schemeShort: "scheme",
+          auto: "automatic",
+          answers: "Answers",
+          answer: "Answer",
+          colour: "Colour",
+          addAnswer: "+ Answer",
+          up: "Move up",
+          down: "Move down",
+          remove: "Remove",
+          removeQuestion: "Remove this question?",
+          conditions: "Shown only if…",
+          conditionsNone: "Always shown.",
+          addCondition: "+ Condition",
+          conditionAnswered: "is answered",
+          conditionsHelp: "Shown when any of these conditions holds (on questions above).",
+          noQuestion: "No question yet: add one, or start from the example.",
+          noEarlier: "Conditions can only refer to a question above.",
+          ok: "The workflow is valid.",
+          errNoQuestion: "Add at least one question.",
+          errNoLabel: "Mark one question as « Names and colours the segment ».",
+          errManyLabels: "Only one question may name the segment.",
+          errMeaning: "Question {q}: the text is empty.",
+          errNoChoice: "Question {q}: add at least one answer.",
+          errChoiceMeaning: "Question {q}, answer {c}: the text is empty.",
+          errCode: "Question {q}: its code (value and scheme) is incomplete.",
+          errChoiceCode: "Question {q}, answer {c}: its code is incomplete.",
+          errDuplicateQuestion: "Questions {q} and {r} have the same code {k}.",
+          errDuplicateChoice: "Question {q}: answers {c} and {d} have the same code {k}.",
+          errCondition: "Question {q}: a condition is incomplete or refers to a question below it.",
+          warnName: "The workflow has no name: the file name will be used.",
+          warnLong: "Code « {k} » is longer than 16 characters (DICOM limit of a code value).",
+          warnColour: "Answer « {c} » of the label question has no colour: the viewer will pick one.",
+          tryHelp: "The questionnaire as the viewer shows it for a segment; conditional questions appear with their answers.",
+          tryEmpty: "Nothing to try yet.",
+          imported: "Opened: ",
+          importError: "Could not read the file: ",
+          pickWorkflow: "The file holds several workflows; number of the one to open (1 – {n}):",
+          pickCode: "Code…",
+          pickCodeTitle: "Choose a standard code (SNOMED CT, RadLex)",
+          codeTitle: "Code {k}: click to change it",
+          codeClear: "Back to a code generated from the text",
+          pickerTitle: "Standard code · {t}",
+          pickerUntitled: "Standard code",
+          close: "Close",
+          sourceCatalog: "DICOM catalogue (offline)",
+          sourceSnomed: "SNOMED CT online",
+          sourceRadlex: "RadLex online",
+          searchPlaceholder: "Search a term or a code…",
+          allSchemes: "SNOMED CT and RadLex",
+          allGroups: "Every context group",
+          fhirServer: "FHIR terminology server",
+          fhirHelp: "The searched text is sent to this server.",
+          bioportalKey: "BioPortal API key",
+          bioportalHelp: 'Free, in your <a href="https://bioportal.bioontology.org/accounts/" target="_blank" rel="noopener noreferrer">BioPortal account</a>; kept in this browser only. The searched text is sent to BioPortal.',
+          replaceText: "Replace the text with the code's meaning",
+          snomedBrowser: "SNOMED CT browser ↗",
+          radlexBrowser: "RadLex ↗",
+          typeToSearch: "Type a term (in English) or a code.",
+          searching: "Searching…",
+          noResult: "No code found.",
+          moreResults: "First {n} results: refine the search.",
+          catalogError: "Could not load the catalogue: ",
+          onlineError: "The search failed: ",
+          needKey: "Enter a BioPortal API key to search BioPortal.",
+          badKey: "BioPortal refused the API key: check it in your BioPortal account.",
+          snomedVia: "Source",
+          viaFhir: "FHIR terminology server",
+          viaBioportal: "BioPortal (API key)",
+          codePicked: "Code chosen: ",
+          resetConfirm: "Start a new, empty workflow? What is not downloaded is lost.",
+          guide: `
+<p>The file is JSON. The viewer accepts it in three shapes: a bare <code>characteristicOptionsList</code> array (named after the file), an object such as the one built here, or a whole <code>config.json</code> (its <code>segmentationWorkflows</code>).</p>
+<pre>{
+  "name": "Lung screening",
+  "description": "One question per nodule, stored as SR.",
+  "modalities": ["CT"],
+  "characteristicOptionsList": [ …questions… ]
+}</pre>
+<h3>Workflow</h3>
+<table>
+<tr><th>Key</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>Name shown in the workflow list.</td></tr>
+<tr><td><code>description</code></td><td>Optional text replacing the default summary, in every language.</td></tr>
+<tr><td><code>modalities</code></td><td>Optional list of DICOM modalities (<code>CT</code>, <code>MR</code>, <code>PT</code>…; <code>SM</code> for slides). Without it: every series but slides.</td></tr>
+<tr><td><code>lungRads</code></td><td>Optional: which question or answer plays each role of the Lung-RADS grid, by <code>SCHEME-VALUE</code> key of a question or an answer. Kept as it is by this editor; if an edit breaks a key, the viewer offers the workflow without Lung-RADS and says why.</td></tr>
+<tr><td><code>characteristicOptionsList</code></td><td>The questions, in order.</td></tr>
+</table>
+<h3>Question</h3>
+<table>
+<tr><th>Key</th><th>Meaning</th></tr>
+<tr><td><code>ConceptNameCodeSequence</code></td><td>The question as a code: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
+<tr><td><code>label</code></td><td>Optional text shown instead of the meaning.</td></tr>
+<tr><td><code>isSegmentationLabel</code></td><td><code>true</code> on exactly one question: its answer names the segment and gives its colour.</td></tr>
+<tr><td><code>choices</code></td><td>The answers: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, and for the label question <code>rbgValues</code> (sic): <code>[r, g, b]</code> from 0 to 255.</td></tr>
+<tr><td><code>dependsOn</code></td><td>Optional pairs <code>["SCHEME-VALUE of a question", "SCHEME-VALUE of an answer"]</code>: the question is shown when one pair matches an answer given above.</td></tr>
+</table>
+<h3>Codes</h3>
+<p>Each question and answer is a DICOM code. Use a standard code when there is one (SNOMED CT <code>SCT</code>, RadLex <code>RADLEX</code> — some files write <code>RadLex</code> —, DICOM <code>DCM</code>); otherwise this page generates one from the text under the local scheme (see « Advanced: codes »). Keep codes stable once reports exist: they identify the answers in the stored SR.</p>
+<p>To find a standard code, use the « Code… » button next to each question and answer:</p>
+<ul>
+<li><b>DICOM catalogue</b> (offline): the SNOMED CT and RadLex codes of the DICOM standard (PS3.16), with their context groups, e.g. CID 7150 « Segmentation Property Category », CID 7151 « Segmentation Property Type », CID 4 « Anatomic Region ». Search in English, or by code.</li>
+<li><b>SNOMED CT online</b>: all of SNOMED CT on a FHIR terminology server (<code>ValueSet/$expand</code>; tx.fhir.org by default, or your institution's server), or on BioPortal with your API key (« Source »).</li>
+<li><b>RadLex online</b>: RadLex on BioPortal, with your free BioPortal API key.</li>
+</ul>
+<p>The chosen code shows next to the text (e.g. <code>SCT 108369006</code>); its ✕ goes back to a generated code.</p>
+<h3>Using the file</h3>
+<ul>
+<li><b>In the viewer</b>: Workflow tab → « Import a workflow… » → choose the file. It is kept in this browser until removed.</li>
+<li><b>For everyone</b>: an administrator adds the object to <code>segmentationWorkflows</code> in the deployment's <code>config.json</code>.</li>
+</ul>`,
+        },
+        fr: {
+          title: "· Éditeur de workflow",
+          settings: "Paramètres",
+          home: "OxideViewer : retour à la liste d'études",
+          ontology: "Codes d'ontologie",
+          requireOntology: "Forcer les codes RadLex ou SNOMED CT",
+          requireOntologyHelp:
+            "Décoché par défaut. Coché, le workflow n'est valide que lorsque chaque réponse a un code RadLex ou SNOMED CT (bouton « Code… »).",
+          errOntology: "Question {q} : réponse(s) {c} sans code RadLex ou SNOMED CT.",
+          language: "Langue",
+          intro1:
+            "Un workflow de segmentation est un questionnaire rempli pour chaque segment (ou chaque zone d'une lame). Les réponses sont enregistrées en SR DICOM à côté de la SEG DICOM (ou de l'ANN). La réponse à la question « libellé » nomme et colore le segment.",
+          intro2:
+            "Construisez le workflow ci-dessous sans écrire de code, vérifiez-le, puis téléchargez le fichier JSON et importez-le dans le viewer.",
+          step1t: "1. Décrire",
+          step1: "Nom, description affichée dans le viewer, modalités concernées.",
+          step2t: "2. Questionner",
+          step2: "Ajoutez les questions et leurs réponses ; marquez celle qui nomme le segment.",
+          step3t: "3. Vérifier",
+          step3: "Corrigez ce que signale la vérification et essayez le questionnaire à droite.",
+          step4t: "4. Utiliser",
+          step4: "Téléchargez le fichier, puis « Importer un workflow… » dans l'onglet Workflow du viewer.",
+          workflowCard: "Workflow",
+          importJson: "Ouvrir un fichier JSON…",
+          example: "Exemple",
+          reset: "Recommencer",
+          name: "Nom",
+          nameHelp: "Affiché dans la liste des workflows du viewer.",
+          description: "Description",
+          descriptionHelp: "Facultative. Remplace le résumé par défaut (« n question(s) par segment… »), quelle que soit la langue.",
+          modalities: "Modalités",
+          modalitiesHelp:
+            "Séries pour lesquelles le workflow est proposé. Aucune cochée : toutes les séries sauf les lames. SM : lames entières (zones au lieu de segments).",
+          other: "Autre…",
+          otherPrompt: "Modalité DICOM (ex. US) :",
+          otherModality: "Ajouter une autre modalité DICOM",
+          otherTyped: "Un autre code…",
+          advanced: "Avancé : codes",
+          codesShown: "Codes",
+          showCodes: "Afficher et modifier les codes",
+          showCodesHelp: "Masqués, ils sont générés à partir des textes (un fichier ouvert ici garde les siens).",
+          scheme: "Schéma de codage local",
+          schemeHelp:
+            "Coding Scheme Designator des codes générés à partir des textes (les schémas privés DICOM commencent par 99). Les codes saisis à la main (SNOMED CT : SCT, RadLex…) sont gardés tels quels.",
+          questionsCard: "Questions",
+          addQuestion: "+ Question",
+          guideCard: "Guide : le fichier de workflow",
+          check: "Vérification",
+          checkCard: "Vérifier et télécharger",
+          download: "Télécharger le JSON",
+          copy: "Copier",
+          copied: "Copié dans le presse-papiers",
+          downloaded: "Téléchargé : ",
+          tabJson: "JSON",
+          tabTry: "Essayer",
+          question: "Question",
+          questionText: "Question (sens du concept)",
+          questionLabel: "Texte affiché",
+          questionLabelHelp: "facultatif, montré à la place du sens",
+          isLabel: "Nomme et colore le segment",
+          code: "Code",
+          value: "valeur",
+          schemeShort: "schéma",
+          auto: "automatique",
+          answers: "Réponses",
+          answer: "Réponse",
+          colour: "Couleur",
+          addAnswer: "+ Réponse",
+          up: "Monter",
+          down: "Descendre",
+          remove: "Retirer",
+          removeQuestion: "Retirer cette question ?",
+          conditions: "Affichée seulement si…",
+          conditionsNone: "Toujours affichée.",
+          addCondition: "+ Condition",
+          conditionAnswered: "a pour réponse",
+          conditionsHelp: "Affichée quand l'une de ces conditions est vraie (sur des questions situées au-dessus).",
+          noQuestion: "Aucune question : ajoutez-en une, ou partez de l'exemple.",
+          noEarlier: "Une condition ne peut porter que sur une question située au-dessus.",
+          ok: "Le workflow est valide.",
+          errNoQuestion: "Ajoutez au moins une question.",
+          errNoLabel: "Marquez une question « Nomme et colore le segment ».",
+          errManyLabels: "Une seule question peut nommer le segment.",
+          errMeaning: "Question {q} : le texte est vide.",
+          errNoChoice: "Question {q} : ajoutez au moins une réponse.",
+          errChoiceMeaning: "Question {q}, réponse {c} : le texte est vide.",
+          errCode: "Question {q} : son code (valeur et schéma) est incomplet.",
+          errChoiceCode: "Question {q}, réponse {c} : son code est incomplet.",
+          errDuplicateQuestion: "Les questions {q} et {r} ont le même code {k}.",
+          errDuplicateChoice: "Question {q} : les réponses {c} et {d} ont le même code {k}.",
+          errCondition: "Question {q} : une condition est incomplète ou porte sur une question située en dessous.",
+          warnName: "Le workflow n'a pas de nom : le nom du fichier sera utilisé.",
+          warnLong: "Le code « {k} » dépasse 16 caractères (limite DICOM d'une valeur de code).",
+          warnColour: "La réponse « {c} » de la question libellé n'a pas de couleur : le viewer en choisira une.",
+          tryHelp: "Le questionnaire tel que le viewer le montre pour un segment ; les questions conditionnelles apparaissent avec leurs réponses.",
+          tryEmpty: "Rien à essayer pour l'instant.",
+          imported: "Ouvert : ",
+          importError: "Lecture du fichier impossible : ",
+          pickWorkflow: "Le fichier contient plusieurs workflows ; numéro de celui à ouvrir (1 – {n}) :",
+          pickCode: "Code…",
+          pickCodeTitle: "Choisir un code standard (SNOMED CT, RadLex)",
+          codeTitle: "Code {k} : cliquer pour le changer",
+          codeClear: "Revenir à un code généré à partir du texte",
+          pickerTitle: "Code standard · {t}",
+          pickerUntitled: "Code standard",
+          close: "Fermer",
+          sourceCatalog: "Catalogue DICOM (hors ligne)",
+          sourceSnomed: "SNOMED CT en ligne",
+          sourceRadlex: "RadLex en ligne",
+          searchPlaceholder: "Rechercher un terme ou un code…",
+          allSchemes: "SNOMED CT et RadLex",
+          allGroups: "Tous les groupes de contexte",
+          fhirServer: "Serveur de terminologie FHIR",
+          fhirHelp: "Le texte recherché est envoyé à ce serveur.",
+          bioportalKey: "Clé d'API BioPortal",
+          bioportalHelp: 'Gratuite, dans votre <a href="https://bioportal.bioontology.org/accounts/" target="_blank" rel="noopener noreferrer">compte BioPortal</a> ; gardée dans ce navigateur seulement. Le texte recherché est envoyé à BioPortal.',
+          replaceText: "Remplacer le texte par le libellé du code",
+          snomedBrowser: "Navigateur SNOMED CT ↗",
+          radlexBrowser: "RadLex ↗",
+          typeToSearch: "Saisissez un terme (en anglais) ou un code.",
+          searching: "Recherche…",
+          noResult: "Aucun code trouvé.",
+          moreResults: "{n} premiers résultats : précisez la recherche.",
+          catalogError: "Catalogue illisible : ",
+          onlineError: "La recherche a échoué : ",
+          needKey: "Saisissez une clé d'API BioPortal pour chercher sur BioPortal.",
+          badKey: "BioPortal a refusé la clé d'API : vérifiez-la dans votre compte BioPortal.",
+          snomedVia: "Source",
+          viaFhir: "Serveur de terminologie FHIR",
+          viaBioportal: "BioPortal (clé d'API)",
+          codePicked: "Code choisi : ",
+          resetConfirm: "Commencer un nouveau workflow vide ? Ce qui n'est pas téléchargé est perdu.",
+          guide: `
+<p>Le fichier est en JSON. Le viewer l'accepte sous trois formes : un tableau <code>characteristicOptionsList</code> seul (nommé d'après le fichier), un objet comme celui construit ici, ou un <code>config.json</code> entier (ses <code>segmentationWorkflows</code>).</p>
+<pre>{
+  "name": "Dépistage pulmonaire",
+  "description": "Une question par nodule, enregistrée en SR.",
+  "modalities": ["CT"],
+  "characteristicOptionsList": [ …questions… ]
+}</pre>
+<h3>Workflow</h3>
+<table>
+<tr><th>Clé</th><th>Sens</th></tr>
+<tr><td><code>name</code></td><td>Nom affiché dans la liste des workflows.</td></tr>
+<tr><td><code>description</code></td><td>Texte facultatif qui remplace le résumé par défaut, dans toutes les langues.</td></tr>
+<tr><td><code>modalities</code></td><td>Liste facultative de modalités DICOM (<code>CT</code>, <code>MR</code>, <code>PT</code>… ; <code>SM</code> pour les lames). Sans elle : toutes les séries sauf les lames.</td></tr>
+<tr><td><code>lungRads</code></td><td>Facultatif : quelle question ou quelle réponse joue chaque rôle de la grille Lung-RADS, par clé <code>SCHÉMA-VALEUR</code> d'une question ou d'une réponse. Gardé tel quel par cet éditeur ; si une modification casse une clé, la visionneuse propose le workflow sans Lung-RADS et dit pourquoi.</td></tr>
+<tr><td><code>characteristicOptionsList</code></td><td>Les questions, dans l'ordre.</td></tr>
+</table>
+<h3>Question</h3>
+<table>
+<tr><th>Clé</th><th>Sens</th></tr>
+<tr><td><code>ConceptNameCodeSequence</code></td><td>La question sous forme de code : <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
+<tr><td><code>label</code></td><td>Texte facultatif montré à la place du sens.</td></tr>
+<tr><td><code>isSegmentationLabel</code></td><td><code>true</code> sur exactement une question : sa réponse nomme le segment et donne sa couleur.</td></tr>
+<tr><td><code>choices</code></td><td>Les réponses : <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, et pour la question libellé <code>rbgValues</code> (sic) : <code>[r, g, b]</code> de 0 à 255.</td></tr>
+<tr><td><code>dependsOn</code></td><td>Paires facultatives <code>["SCHÉMA-VALEUR d'une question", "SCHÉMA-VALEUR d'une réponse"]</code> : la question est affichée quand une paire correspond à une réponse donnée au-dessus.</td></tr>
+</table>
+<h3>Codes</h3>
+<p>Chaque question et chaque réponse est un code DICOM. Utilisez un code standard quand il existe (SNOMED CT <code>SCT</code>, RadLex <code>RADLEX</code> — certains fichiers écrivent <code>RadLex</code> —, DICOM <code>DCM</code>) ; sinon cette page en génère un à partir du texte, sous le schéma local (voir « Avancé : codes »). Gardez les codes stables une fois des rapports enregistrés : ils identifient les réponses dans le SR.</p>
+<p>Pour trouver un code standard, utilisez le bouton « Code… » à côté de chaque question et de chaque réponse :</p>
+<ul>
+<li><b>Catalogue DICOM</b> (hors ligne) : les codes SNOMED CT et RadLex de la norme DICOM (PS3.16), avec leurs groupes de contexte, par exemple CID 7150 « Segmentation Property Category », CID 7151 « Segmentation Property Type », CID 4 « Anatomic Region ». Recherche en anglais, ou par code.</li>
+<li><b>SNOMED CT en ligne</b> : tout SNOMED CT sur un serveur de terminologie FHIR (<code>ValueSet/$expand</code> ; tx.fhir.org par défaut, ou le serveur de votre établissement), ou sur BioPortal avec votre clé d'API (« Source »).</li>
+<li><b>RadLex en ligne</b> : RadLex sur BioPortal, avec votre clé d'API BioPortal gratuite.</li>
+</ul>
+<p>Le code choisi s'affiche à côté du texte (par exemple <code>SCT 108369006</code>) ; sa croix ✕ revient à un code généré.</p>
+<h3>Utiliser le fichier</h3>
+<ul>
+<li><b>Dans le viewer</b> : onglet Workflow → « Importer un workflow… » → choisir le fichier. Il est gardé dans ce navigateur jusqu'à son retrait.</li>
+<li><b>Pour tous</b> : un administrateur ajoute l'objet à <code>segmentationWorkflows</code> dans le <code>config.json</code> du déploiement.</li>
+</ul>`,
+        },
+        de: {
+          title: "· Workflow-Editor",
+          settings: "Einstellungen",
+          home: "OxideViewer: zurück zur Studienliste",
+          ontology: "Ontologie-Codes",
+          requireOntology: "RadLex- oder SNOMED-CT-Codes erzwingen",
+          requireOntologyHelp:
+            "Standardmäßig nicht angehakt. Angehakt ist der Workflow erst gültig, wenn jede Antwort einen RadLex- oder SNOMED-CT-Code hat (Schaltfläche « Code… »).",
+          errOntology: "Frage {q}: Antwort(en) {c} ohne RadLex- oder SNOMED-CT-Code.",
+          language: "Sprache",
+          intro1:
+            "Ein Segmentierungs-Workflow ist ein Fragebogen, der für jedes Segment (oder jede Zone eines Objektträgers) ausgefüllt wird. Die Antworten werden als DICOM-SR neben der DICOM-SEG (oder ANN) gespeichert. Die Antwort auf die Beschriftungsfrage benennt und färbt das Segment.",
+          intro2:
+            "Erstellen Sie den Workflow unten, ohne Code zu schreiben, prüfen Sie ihn, laden Sie dann die JSON-Datei herunter und importieren Sie sie im Viewer.",
+          step1t: "1. Beschreiben",
+          step1: "Name, im Viewer angezeigte Beschreibung, betroffene Modalitäten.",
+          step2t: "2. Fragen",
+          step2: "Fügen Sie die Fragen und ihre Antworten hinzu; markieren Sie die Frage, die das Segment benennt.",
+          step3t: "3. Prüfen",
+          step3: "Beheben Sie, was die Prüfung meldet, und probieren Sie den Fragebogen rechts aus.",
+          step4t: "4. Verwenden",
+          step4: "Laden Sie die Datei herunter und wählen Sie dann „Workflow importieren…“ im Workflow-Tab des Viewers.",
+          workflowCard: "Workflow",
+          importJson: "JSON-Datei öffnen…",
+          example: "Beispiel",
+          reset: "Neu beginnen",
+          name: "Name",
+          nameHelp: "Wird in der Workflow-Liste des Viewers angezeigt.",
+          description: "Beschreibung",
+          descriptionHelp: "Optional. Ersetzt die Standardzusammenfassung („n Frage(n) pro Segment…“), unabhängig von der Sprache.",
+          modalities: "Modalitäten",
+          modalitiesHelp:
+            "Serien, für die der Workflow angeboten wird. Keine angehakt: alle Serien außer Objektträgern. SM: ganze Objektträger (Zonen statt Segmente).",
+          other: "Andere…",
+          otherPrompt: "DICOM-Modalität (z. B. US):",
+          otherModality: "Weitere DICOM-Modalität hinzufügen",
+          otherTyped: "Anderer Code…",
+          advanced: "Erweitert: Codes",
+          codesShown: "Codes",
+          showCodes: "Codes anzeigen und bearbeiten",
+          showCodesHelp: "Ausgeblendet werden sie aus den Texten erzeugt (eine hier geöffnete Datei behält ihre eigenen).",
+          scheme: "Lokales Kodierschema",
+          schemeHelp:
+            "Coding Scheme Designator der aus den Texten erzeugten Codes (private DICOM-Schemata beginnen mit 99). Von Hand eingegebene Codes (SNOMED CT: SCT, RadLex…) bleiben unverändert.",
+          questionsCard: "Fragen",
+          addQuestion: "+ Frage",
+          guideCard: "Anleitung: die Workflow-Datei",
+          check: "Prüfung",
+          checkCard: "Prüfen und herunterladen",
+          download: "JSON herunterladen",
+          copy: "Kopieren",
+          copied: "In die Zwischenablage kopiert",
+          downloaded: "Heruntergeladen: ",
+          tabJson: "JSON",
+          tabTry: "Ausprobieren",
+          question: "Frage",
+          questionText: "Frage (Bedeutung des Konzepts)",
+          questionLabel: "Angezeigter Text",
+          questionLabelHelp: "optional, wird statt der Bedeutung angezeigt",
+          isLabel: "Benennt und färbt das Segment",
+          code: "Code",
+          value: "Wert",
+          schemeShort: "Schema",
+          auto: "automatisch",
+          answers: "Antworten",
+          answer: "Antwort",
+          colour: "Farbe",
+          addAnswer: "+ Antwort",
+          up: "Nach oben",
+          down: "Nach unten",
+          remove: "Entfernen",
+          removeQuestion: "Diese Frage entfernen?",
+          conditions: "Nur angezeigt, wenn…",
+          conditionsNone: "Immer angezeigt.",
+          addCondition: "+ Bedingung",
+          conditionAnswered: "hat die Antwort",
+          conditionsHelp: "Angezeigt, wenn eine dieser Bedingungen erfüllt ist (für weiter oben stehende Fragen).",
+          noQuestion: "Noch keine Frage: Fügen Sie eine hinzu oder beginnen Sie mit dem Beispiel.",
+          noEarlier: "Eine Bedingung kann sich nur auf eine weiter oben stehende Frage beziehen.",
+          ok: "Der Workflow ist gültig.",
+          errNoQuestion: "Fügen Sie mindestens eine Frage hinzu.",
+          errNoLabel: "Markieren Sie eine Frage mit „Benennt und färbt das Segment“.",
+          errManyLabels: "Nur eine Frage darf das Segment benennen.",
+          errMeaning: "Frage {q}: Der Text ist leer.",
+          errNoChoice: "Frage {q}: Fügen Sie mindestens eine Antwort hinzu.",
+          errChoiceMeaning: "Frage {q}, Antwort {c}: Der Text ist leer.",
+          errCode: "Frage {q}: Ihr Code (Wert und Schema) ist unvollständig.",
+          errChoiceCode: "Frage {q}, Antwort {c}: Ihr Code ist unvollständig.",
+          errDuplicateQuestion: "Die Fragen {q} und {r} haben denselben Code {k}.",
+          errDuplicateChoice: "Frage {q}: Die Antworten {c} und {d} haben denselben Code {k}.",
+          errCondition: "Frage {q}: Eine Bedingung ist unvollständig oder bezieht sich auf eine weiter unten stehende Frage.",
+          warnName: "Der Workflow hat keinen Namen: Der Dateiname wird verwendet.",
+          warnLong: "Der Code „{k}“ ist länger als 16 Zeichen (DICOM-Grenze eines Codewerts).",
+          warnColour: "Die Antwort „{c}“ der Beschriftungsfrage hat keine Farbe: Der Viewer wählt eine aus.",
+          tryHelp: "Der Fragebogen, wie der Viewer ihn für ein Segment zeigt; bedingte Fragen erscheinen mit ihren Antworten.",
+          tryEmpty: "Noch nichts zum Ausprobieren.",
+          imported: "Geöffnet: ",
+          importError: "Die Datei konnte nicht gelesen werden: ",
+          pickWorkflow: "Die Datei enthält mehrere Workflows; Nummer des zu öffnenden (1 – {n}):",
+          pickCode: "Code…",
+          pickCodeTitle: "Standardcode wählen (SNOMED CT, RadLex)",
+          codeTitle: "Code {k}: zum Ändern klicken",
+          codeClear: "Zurück zu einem aus dem Text erzeugten Code",
+          pickerTitle: "Standardcode · {t}",
+          pickerUntitled: "Standardcode",
+          close: "Schließen",
+          sourceCatalog: "DICOM-Katalog (offline)",
+          sourceSnomed: "SNOMED CT online",
+          sourceRadlex: "RadLex online",
+          searchPlaceholder: "Begriff oder Code suchen…",
+          allSchemes: "SNOMED CT und RadLex",
+          allGroups: "Alle Kontextgruppen",
+          fhirServer: "FHIR-Terminologieserver",
+          fhirHelp: "Der Suchtext wird an diesen Server gesendet.",
+          bioportalKey: "BioPortal-API-Schlüssel",
+          bioportalHelp: 'Kostenlos in Ihrem <a href="https://bioportal.bioontology.org/accounts/" target="_blank" rel="noopener noreferrer">BioPortal-Konto</a>; nur in diesem Browser gespeichert. Der Suchtext wird an BioPortal gesendet.',
+          replaceText: "Text durch die Bedeutung des Codes ersetzen",
+          snomedBrowser: "SNOMED-CT-Browser ↗",
+          radlexBrowser: "RadLex ↗",
+          typeToSearch: "Geben Sie einen Begriff (auf Englisch) oder einen Code ein.",
+          searching: "Suche…",
+          noResult: "Kein Code gefunden.",
+          moreResults: "Die ersten {n} Ergebnisse: Suche verfeinern.",
+          catalogError: "Katalog nicht lesbar: ",
+          onlineError: "Die Suche ist fehlgeschlagen: ",
+          needKey: "Geben Sie einen BioPortal-API-Schlüssel ein, um BioPortal zu durchsuchen.",
+          badKey: "BioPortal hat den API-Schlüssel abgelehnt: Prüfen Sie ihn in Ihrem BioPortal-Konto.",
+          snomedVia: "Quelle",
+          viaFhir: "FHIR-Terminologieserver",
+          viaBioportal: "BioPortal (API-Schlüssel)",
+          codePicked: "Gewählter Code: ",
+          resetConfirm: "Einen neuen, leeren Workflow beginnen? Was nicht heruntergeladen wurde, geht verloren.",
+          guide: `
+<p>Die Datei ist JSON. Der Viewer akzeptiert sie in drei Formen: ein reines <code>characteristicOptionsList</code>-Array (nach der Datei benannt), ein Objekt wie das hier erstellte oder eine ganze <code>config.json</code> (deren <code>segmentationWorkflows</code>).</p>
+<pre>{
+  "name": "Lungenscreening",
+  "description": "Eine Frage pro Rundherd, als SR gespeichert.",
+  "modalities": ["CT"],
+  "characteristicOptionsList": [ …Fragen… ]
+}</pre>
+<h3>Workflow</h3>
+<table>
+<tr><th>Schlüssel</th><th>Bedeutung</th></tr>
+<tr><td><code>name</code></td><td>Name in der Workflow-Liste.</td></tr>
+<tr><td><code>description</code></td><td>Optionaler Text, der die Standardzusammenfassung in jeder Sprache ersetzt.</td></tr>
+<tr><td><code>modalities</code></td><td>Optionale Liste von DICOM-Modalitäten (<code>CT</code>, <code>MR</code>, <code>PT</code>…; <code>SM</code> für Objektträger). Ohne sie: alle Serien außer Objektträgern.</td></tr>
+<tr><td><code>lungRads</code></td><td>Optional: welche Frage oder Antwort welche Rolle im Lung-RADS-Schema spielt, per <code>SCHEMA-WERT</code>-Schlüssel einer Frage oder Antwort. Dieser Editor übernimmt ihn unverändert; macht eine Änderung einen Schlüssel ungültig, bietet der Viewer den Workflow ohne Lung-RADS an und sagt warum.</td></tr>
+<tr><td><code>characteristicOptionsList</code></td><td>Die Fragen, in ihrer Reihenfolge.</td></tr>
+</table>
+<h3>Frage</h3>
+<table>
+<tr><th>Schlüssel</th><th>Bedeutung</th></tr>
+<tr><td><code>ConceptNameCodeSequence</code></td><td>Die Frage als Code: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
+<tr><td><code>label</code></td><td>Optionaler Text, der statt der Bedeutung angezeigt wird.</td></tr>
+<tr><td><code>isSegmentationLabel</code></td><td><code>true</code> bei genau einer Frage: Ihre Antwort benennt das Segment und gibt seine Farbe vor.</td></tr>
+<tr><td><code>choices</code></td><td>Die Antworten: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code> und für die Beschriftungsfrage <code>rbgValues</code> (sic): <code>[r, g, b]</code> von 0 bis 255.</td></tr>
+<tr><td><code>dependsOn</code></td><td>Optionale Paare <code>["SCHEMA-WERT einer Frage", "SCHEMA-WERT einer Antwort"]</code>: Die Frage wird angezeigt, wenn ein Paar einer weiter oben gegebenen Antwort entspricht.</td></tr>
+</table>
+<h3>Codes</h3>
+<p>Jede Frage und jede Antwort ist ein DICOM-Code. Verwenden Sie einen Standardcode, wenn es einen gibt (SNOMED CT <code>SCT</code>, RadLex <code>RADLEX</code> — manche Dateien schreiben <code>RadLex</code> —, DICOM <code>DCM</code>); andernfalls erzeugt diese Seite einen aus dem Text unter dem lokalen Schema (siehe „Erweitert: Codes“). Halten Sie die Codes stabil, sobald Berichte existieren: Sie identifizieren die Antworten im gespeicherten SR.</p>
+<p>Einen Standardcode finden Sie über die Schaltfläche „Code…“ neben jeder Frage und jeder Antwort:</p>
+<ul>
+<li><b>DICOM-Katalog</b> (offline): die SNOMED-CT- und RadLex-Codes des DICOM-Standards (PS3.16) mit ihren Kontextgruppen, z. B. CID 7150 „Segmentation Property Category“, CID 7151 „Segmentation Property Type“, CID 4 „Anatomic Region“. Suche auf Englisch oder nach Code.</li>
+<li><b>SNOMED CT online</b>: das gesamte SNOMED CT auf einem FHIR-Terminologieserver (<code>ValueSet/$expand</code>; standardmäßig tx.fhir.org oder der Server Ihrer Einrichtung) oder auf BioPortal mit Ihrem API-Schlüssel („Quelle“).</li>
+<li><b>RadLex online</b>: RadLex auf BioPortal, mit Ihrem kostenlosen BioPortal-API-Schlüssel.</li>
+</ul>
+<p>Der gewählte Code erscheint neben dem Text (z. B. <code>SCT 108369006</code>); sein ✕ kehrt zu einem erzeugten Code zurück.</p>
+<h3>Die Datei verwenden</h3>
+<ul>
+<li><b>Im Viewer</b>: Workflow-Tab → „Workflow importieren…“ → Datei auswählen. Sie bleibt in diesem Browser, bis sie entfernt wird.</li>
+<li><b>Für alle</b>: Ein Administrator fügt das Objekt zu <code>segmentationWorkflows</code> in der <code>config.json</code> der Installation hinzu.</li>
+</ul>`,
+        },
+      };
+
+      const LANG_KEY = "oxideviewer.lang";
+      const CODES_KEY = "oxideviewer.workflowBuilderCodes";
+      let showCodes = false;
+      try {
+        showCodes = localStorage.getItem(CODES_KEY) === "1";
+      } catch (_) {}
+      const DRAFT_KEY = "oxideviewer.workflowBuilderDraft";
+      const MODALITIES = ["CT", "MR", "PT", "US", "CR", "DX", "MG", "NM", "SM"];
+      // Image modalities of DICOM PS3.3 (C.7.3.1.1.1, defined terms still in
+      // use), offered by the « Other… » list; their meanings are DICOM's.
+      const DICOM_MODALITIES = {
+        BI: "Biomagnetic Imaging",
+        BMD: "Bone Densitometry (X-Ray)",
+        CFM: "Confocal Microscopy",
+        CR: "Computed Radiography",
+        CT: "Computed Tomography",
+        DG: "Diaphanography",
+        DMS: "Dermoscopy",
+        DX: "Digital Radiography",
+        ES: "Endoscopy",
+        GM: "General Microscopy",
+        IO: "Intra-Oral Radiography",
+        IVOCT: "Intravascular Optical Coherence Tomography",
+        IVUS: "Intravascular Ultrasound",
+        LS: "Laser Surface Scan",
+        MG: "Mammography",
+        MR: "Magnetic Resonance",
+        NM: "Nuclear Medicine",
+        OCT: "Optical Coherence Tomography (non-Ophthalmic)",
+        OP: "Ophthalmic Photography",
+        OPT: "Ophthalmic Tomography",
+        OPTENF: "Ophthalmic Tomography En Face",
+        OT: "Other",
+        PA: "Photoacoustic",
+        PT: "Positron Emission Tomography (PET)",
+        PX: "Panoramic X-Ray",
+        RF: "Radio Fluoroscopy",
+        RG: "Radiographic Imaging (conventional film/screen)",
+        RTIMAGE: "Radiotherapy Image",
+        SM: "Slide Microscopy",
+        TG: "Thermography",
+        US: "Ultrasound",
+        XA: "X-Ray Angiography",
+        XC: "External-camera Photography",
+      };
+      const DEFAULT_COLOURS = ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe"];
+
+      function initialLang() {
+        const fromUrl = new URLSearchParams(location.search).get("lang");
+        let stored = null;
+        try {
+          stored = localStorage.getItem(LANG_KEY);
+        } catch (_) {}
+        const code = (fromUrl || stored || "en").slice(0, 2).toLowerCase();
+        return Object.hasOwn(TEXTS, code) ? code : "en";
+      }
+      let lang = initialLang();
+      const t = (key, args) => {
+        let text = (TEXTS[lang] && TEXTS[lang][key]) || TEXTS.en[key] || key;
+        for (const [name, value] of Object.entries(args || {})) {
+          text = text.split(`{${name}}`).join(String(value));
+        }
+        return text;
+      };
+
+      // ---------------------------------------------------------------
+      // Model.
+      // ---------------------------------------------------------------
+      let nextId = 1;
+      const id = () => `n${nextId++}`;
+
+      function emptyChoice(colour) {
+        return { id: id(), meaning: "", value: "", scheme: "", auto: true, colour: colour || "" };
+      }
+      function emptyQuestion(isLabel) {
+        return {
+          id: id(),
+          meaning: "",
+          label: "",
+          value: "",
+          scheme: "",
+          auto: true,
+          isLabel: !!isLabel,
+          choices: [emptyChoice(isLabel ? DEFAULT_COLOURS[0] : ""), emptyChoice(isLabel ? DEFAULT_COLOURS[1] : "")],
+          conditions: [],
+        };
+      }
+      function emptyWorkflow() {
+        return { name: "", description: "", modalities: [], requireOntology: false, scheme: "99LOCAL", questions: [emptyQuestion(true)] };
+      }
+
+      let model = loadDraft() || emptyWorkflow();
+
+      function loadDraft() {
+        try {
+          const text = localStorage.getItem(DRAFT_KEY);
+          if (!text) return null;
+          const draft = JSON.parse(text);
+          for (const q of draft.questions || []) {
+            for (const node of [q, ...(q.choices || [])]) {
+              const n = Number(String(node.id || "").slice(1));
+              if (n >= nextId) nextId = n + 1;
+            }
+          }
+          return draft;
+        } catch (_) {
+          return null;
+        }
+      }
+      function saveDraft() {
+        try {
+          localStorage.setItem(DRAFT_KEY, JSON.stringify(model));
+        } catch (_) {}
+      }
+
+      // Code generated from a text: upper-case letters and digits, words
+      // joined by "-", at most 16 characters (DICOM SH).
+      function slug(text) {
+        const plain = String(text || "")
+          .normalize("NFD")
+          .replace(/[̀-ͯ]/g, "")
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        return plain.slice(0, 16).replace(/-+$/g, "");
+      }
+
+      // Codes of every question and answer: typed, or generated (unique
+      // among their siblings).
+      function resolveCodes() {
+        const scheme = (model.scheme || "").trim() || "99LOCAL";
+        const used = new Set();
+        const unique = (base, taken, fallback) => {
+          let value = base || fallback;
+          let n = 2;
+          while (taken.has(value)) {
+            const suffix = `-${n++}`;
+            value = (base || fallback).slice(0, 16 - suffix.length) + suffix;
+          }
+          taken.add(value);
+          return value;
+        };
+        model.questions.forEach((q, qi) => {
+          if (q.auto) {
+            q.scheme = scheme;
+            q.value = unique(slug(q.meaning), used, `Q${qi + 1}`);
+          } else {
+            used.add(q.value);
+          }
+          const taken = new Set();
+          q.choices.forEach((c, ci) => {
+            if (!c.auto) taken.add(c.value);
+          });
+          q.choices.forEach((c, ci) => {
+            if (c.auto) {
+              c.scheme = scheme;
+              c.value = unique(slug(c.meaning), taken, `${q.value}-${ci + 1}`.slice(0, 16));
+            }
+          });
+        });
+      }
+      const key = (node) => `${node.scheme}-${node.value}`;
+
+      // The workflow as the viewer reads it.
+      function toJson() {
+        resolveCodes();
+        const byId = new Map();
+        model.questions.forEach((q) => {
+          byId.set(q.id, q);
+          q.choices.forEach((c) => byId.set(c.id, c));
+        });
+        const list = model.questions.map((q) => {
+          const item = {};
+          if (q.isLabel) item.isSegmentationLabel = true;
+          item.ConceptNameCodeSequence = { value: q.value, schemeDesignator: q.scheme, meaning: q.meaning.trim() };
+          if (q.label.trim()) item.label = q.label.trim();
+          item.choices = q.choices.map((c) => {
+            const choice = { value: c.value, schemeDesignator: c.scheme, meaning: c.meaning.trim() };
+            if (q.isLabel && c.colour) choice.rbgValues = hexToRgb(c.colour);
+            return choice;
+          });
+          const pairs = q.conditions
+            .filter((d) => byId.get(d.question) && byId.get(d.choice))
+            .map((d) => [key(byId.get(d.question)), key(byId.get(d.choice))]);
+          if (pairs.length) item.dependsOn = pairs;
+          return item;
+        });
+        const out = {};
+        if (model.name.trim()) out.name = model.name.trim();
+        if (model.description.trim()) out.description = model.description.trim();
+        if (model.modalities.length) out.modalities = model.modalities.slice();
+        if (model.requireOntology) out.requireOntologyCodes = true;
+        // Not edited here: written back as it was read.
+        if (model.lungRads !== undefined && model.lungRads !== null) out.lungRads = model.lungRads;
+        out.characteristicOptionsList = list;
+        return out;
+      }
+
+      function hexToRgb(hex) {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+        return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
+      }
+      function rgbToHex(rgb) {
+        if (!Array.isArray(rgb) || rgb.length !== 3) return "";
+        return "#" + rgb.map((v) => Math.max(0, Math.min(255, Number(v) || 0)).toString(16).padStart(2, "0")).join("");
+      }
+
+      // Scheme designators of RadLex and SNOMED CT (DICOM PS3.16 writes
+      // SCT, and SRT for the older SNOMED; PARADIM files write RadLex).
+      const ONTOLOGY_SCHEMES = new Set(["SCT", "SNOMED", "SNOMEDCT", "SNOMED-CT", "SNOMED CT", "SRT", "RADLEX"]);
+      // Whether a question or an answer has a chosen or typed RadLex or
+      // SNOMED CT code (a code generated from its text never counts).
+      function hasOntologyCode(node) {
+        return !node.auto && !!String(node.value || "").trim() && ONTOLOGY_SCHEMES.has(String(node.scheme || "").trim().toUpperCase());
+      }
+
+      // What keeps the viewer from reading the workflow (errors), and what
+      // is worth a look (warnings): the viewer's own checks and a few more.
+      function issues() {
+        resolveCodes();
+        const errors = [];
+        const warnings = [];
+        const qs = model.questions;
+        if (!qs.length) errors.push(t("errNoQuestion"));
+        const labels = qs.filter((q) => q.isLabel).length;
+        if (qs.length && labels === 0) errors.push(t("errNoLabel"));
+        if (labels > 1) errors.push(t("errManyLabels"));
+        const seen = new Map();
+        qs.forEach((q, i) => {
+          const n = i + 1;
+          if (!q.meaning.trim()) errors.push(t("errMeaning", { q: n }));
+          if (!q.value.trim() || !q.scheme.trim()) errors.push(t("errCode", { q: n }));
+          const k = key(q);
+          if (seen.has(k)) errors.push(t("errDuplicateQuestion", { q: seen.get(k), r: n, k }));
+          else seen.set(k, n);
+          if (q.value.length > 16) warnings.push(t("warnLong", { k: q.value }));
+          if (!q.choices.length) errors.push(t("errNoChoice", { q: n }));
+          const choiceSeen = new Map();
+          q.choices.forEach((c, j) => {
+            const m = j + 1;
+            if (!c.meaning.trim()) errors.push(t("errChoiceMeaning", { q: n, c: m }));
+            if (!c.value.trim() || !c.scheme.trim()) errors.push(t("errChoiceCode", { q: n, c: m }));
+            const ck = key(c);
+            if (choiceSeen.has(ck)) errors.push(t("errDuplicateChoice", { q: n, c: choiceSeen.get(ck), d: m, k: ck }));
+            else choiceSeen.set(ck, m);
+            if (c.value.length > 16) warnings.push(t("warnLong", { k: c.value }));
+            if (q.isLabel && !c.colour && c.meaning.trim()) warnings.push(t("warnColour", { c: c.meaning.trim() }));
+          });
+          const earlier = qs.slice(0, i);
+          for (const d of q.conditions) {
+            const target = earlier.find((e) => e.id === d.question);
+            if (!target || !target.choices.some((c) => c.id === d.choice)) {
+              errors.push(t("errCondition", { q: n }));
+              break;
+            }
+          }
+        });
+        if (model.requireOntology) {
+          qs.forEach((q, i) => {
+            const missing = q.choices.map((c, j) => (hasOntologyCode(c) ? 0 : j + 1)).filter(Boolean);
+            if (missing.length) errors.push(t("errOntology", { q: i + 1, c: missing.join(", ") }));
+          });
+        }
+        if (!model.name.trim()) warnings.push(t("warnName"));
+        return { errors, warnings };
+      }
+
+      // ---------------------------------------------------------------
+      // Rendering.
+      // ---------------------------------------------------------------
+      const $ = (sel) => document.querySelector(sel);
+      function el(tag, attrs, ...children) {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+          if (v === undefined || v === null || v === false) continue;
+          if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+          else if (k === "value") node.value = v;
+          else if (k === "checked") node.checked = !!v;
+          else if (k === "text") node.textContent = v;
+          else node.setAttribute(k, v === true ? "" : v);
+        }
+        for (const child of children.flat()) {
+          if (child === null || child === undefined || child === false) continue;
+          node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+        }
+        return node;
+      }
+
+      // A text on one line that wraps: a textarea growing with its text,
+      // line breaks (typed or pasted) turned into spaces.
+      function growText(node) {
+        if (!node.isConnected || !node.offsetParent) return;
+        node.style.height = "auto";
+        node.style.height = `${node.scrollHeight + 2}px`;
+      }
+      function wrappingText(attrs) {
+        const { oninput, class: cls, ...rest } = attrs;
+        const node = el("textarea", {
+          ...rest,
+          rows: 1,
+          class: `wrap-text ${cls || ""}`.trim(),
+          onkeydown: (ev) => {
+            if (ev.key === "Enter") ev.preventDefault();
+          },
+          oninput: (ev) => {
+            const flat = ev.target.value.replace(/[\r\n]+/g, " ");
+            if (flat !== ev.target.value) ev.target.value = flat;
+            growText(ev.target);
+            oninput(ev);
+          },
+        });
+        requestAnimationFrame(() => growText(node));
+        return node;
+      }
+      window.addEventListener("resize", () => document.querySelectorAll("textarea.wrap-text").forEach(growText));
+
+      function applyTexts() {
+        document.documentElement.lang = lang;
+        $("#lang").value = lang;
+        document.querySelectorAll("[data-i18n]").forEach((node) => {
+          node.textContent = t(node.dataset.i18n);
+        });
+        document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+          node.title = t(node.dataset.i18nTitle);
+        });
+        document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
+          node.setAttribute("aria-label", t(node.dataset.i18nAria));
+        });
+        document.querySelectorAll("[data-i18n-html]").forEach((node) => {
+          node.innerHTML = t(node.dataset.i18nHtml);
+        });
+        document.title = `OxideViewer by Alambec ${t("title")}`;
+        $("#picker-query").placeholder = t("searchPlaceholder");
+        $("#picker-close").setAttribute("aria-label", t("close"));
+        $("#picker-close").title = t("close");
+      }
+
+      function renderWorkflowFields() {
+        $("#show-codes").checked = showCodes;
+        $("#show-codes-chip").classList.toggle("on", showCodes);
+        $("#require-ontology").checked = !!model.requireOntology;
+        $("#require-ontology-chip").classList.toggle("on", !!model.requireOntology);
+        $("#name").value = model.name;
+        $("#description").value = model.description;
+        $("#scheme").value = model.scheme;
+        const box = $("#modalities");
+        box.replaceChildren();
+        const all = [...new Set([...MODALITIES, ...model.modalities])];
+        for (const m of all) {
+          const on = model.modalities.includes(m);
+          box.append(
+            el(
+              "label",
+              { class: on ? "chip on" : "chip", "data-testid": "builder-modality", "data-modality": m, title: DICOM_MODALITIES[m] || null },
+              el("input", {
+                type: "checkbox",
+                checked: on,
+                onchange: (ev) => {
+                  model.modalities = ev.target.checked ? [...model.modalities, m] : model.modalities.filter((x) => x !== m);
+                  renderWorkflowFields();
+                  changed();
+                },
+              }),
+              m
+            )
+          );
+        }
+        // « Other… »: the DICOM image modalities not shown above, then a
+        // modality typed by hand.
+        const add = (m) => {
+          if (m && !model.modalities.includes(m)) {
+            model.modalities.push(m);
+            renderWorkflowFields();
+            changed();
+          }
+        };
+        box.append(
+          el(
+            "select",
+            {
+              class: "other-modality",
+              "data-testid": "builder-modality-other",
+              "aria-label": t("otherModality"),
+              title: t("otherModality"),
+              onchange: (ev) => {
+                const value = ev.target.value;
+                ev.target.value = "";
+                if (value === "*") add((prompt(t("otherPrompt")) || "").trim().toUpperCase());
+                else add(value);
+              },
+            },
+            el("option", { value: "", text: t("other") }),
+            Object.entries(DICOM_MODALITIES)
+              .filter(([m]) => !all.includes(m))
+              .map(([m, meaning]) => el("option", { value: m, text: `${m} · ${meaning}` })),
+            el("option", { value: "*", text: t("otherTyped") })
+          )
+        );
+      }
+
+      // ---------------------------------------------------------------
+      // Standard codes (SNOMED CT, RadLex) for a question or an answer:
+      // offline in the DICOM catalogue, online on a FHIR terminology server
+      // (SNOMED CT) or BioPortal (RadLex).
+      // ---------------------------------------------------------------
+      const FHIR_KEY = "oxideviewer.workflowBuilderFhirServer";
+      const BIOPORTAL_KEY = "oxideviewer.workflowBuilderBioPortalKey";
+      const SNOMED_VIA_KEY = "oxideviewer.workflowBuilderSnomedVia";
+      const DEFAULT_FHIR = "https://tx.fhir.org/r4";
+      const MAX_RESULTS = 60;
+      // Context groups offered as filters, those of segmentations first.
+      const GROUPS = [7150, 7151, 7159, 7166, 7153, 7155, 7160, 7157, 7152, 4, 4031, 6102];
+      const readSetting = (key, fallback) => {
+        try {
+          return localStorage.getItem(key) || fallback;
+        } catch (_) {
+          return fallback;
+        }
+      };
+      const writeSetting = (key, value) => {
+        try {
+          if (value) localStorage.setItem(key, value);
+          else localStorage.removeItem(key);
+        } catch (_) {}
+      };
+      // Lower case without accents, for matching.
+      const fold = (text) =>
+        String(text || "")
+          .normalize("NFD")
+          .replace(/[̀-ͯ]/g, "")
+          .toLowerCase();
+
+      let catalogPromise = null;
+      // The catalogue (generated by scripts/generate-dicom-codes.py), fetched
+      // once, when the picker first opens.
+      function loadCatalog() {
+        if (!catalogPromise) {
+          catalogPromise = fetch("dicom-codes.json")
+            .then((response) => {
+              if (!response.ok) throw new Error(`HTTP ${response.status}`);
+              return response.json();
+            })
+            .then((data) => {
+              for (const row of data.codes) row.push(fold(row[2]));
+              return data;
+            });
+          catalogPromise.catch(() => (catalogPromise = null));
+        }
+        return catalogPromise;
+      }
+
+      // Codes of the catalogue matching every word of `query` (or the code
+      // itself), best first: exact, then starting with it, then words
+      // starting with the query's words, then the shortest. Without a query,
+      // the codes of the chosen group only.
+      function searchCatalog(data, query, scheme, group) {
+        const q = fold(query).trim();
+        const words = q.split(/[^a-z0-9]+/).filter(Boolean);
+        if (!words.length && !group) return [];
+        const starts = words.map((w) => new RegExp(`(^|[^a-z0-9])${w}`));
+        const results = [];
+        for (const [s, code, meaning, cids, folded] of data.codes) {
+          if (scheme && s !== scheme) continue;
+          if (group && !cids.includes(group)) continue;
+          let score = 4;
+          if (words.length) {
+            if (fold(code) === q) score = 0;
+            else if (!words.every((w) => folded.includes(w))) continue;
+            else if (folded === q) score = 1;
+            else if (folded.startsWith(q)) score = 2;
+            else if (starts.every((re) => re.test(folded))) score = 3;
+          }
+          results.push({ scheme: s, code, meaning, cids, score });
+        }
+        results.sort((a, b) => a.score - b.score || a.meaning.length - b.meaning.length || a.meaning.localeCompare(b.meaning));
+        return results;
+      }
+
+      // SNOMED CT on a FHIR terminology server (`ValueSet/$expand` of all
+      // of SNOMED CT filtered by the text, or `CodeSystem/$lookup` of a
+      // code), or on BioPortal.
+      async function searchSnomed(query, signal) {
+        if ($("#picker-snomed-via").value === "bioportal") return searchBioPortal("SNOMEDCT", query, signal);
+        const base = ($("#picker-fhir").value.trim() || DEFAULT_FHIR).replace(/\/+$/, "");
+        const get = async (url) => {
+          const response = await fetch(url, { headers: { Accept: "application/fhir+json" }, signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        };
+        const results = [];
+        if (/^\d{6,18}$/.test(query)) {
+          try {
+            const found = await get(`${base}/CodeSystem/$lookup?system=${encodeURIComponent("http://snomed.info/sct")}&code=${query}`);
+            const display = (found.parameter || []).find((p) => p.name === "display");
+            if (display && display.valueString) results.push({ scheme: "SCT", code: query, meaning: display.valueString, cids: [] });
+          } catch (e) {
+            if (e.name === "AbortError") throw e;
+          }
+        }
+        const vs = encodeURIComponent("http://snomed.info/sct?fhir_vs");
+        const body = await get(`${base}/ValueSet/$expand?url=${vs}&filter=${encodeURIComponent(query)}&count=${MAX_RESULTS}`);
+        for (const c of (body.expansion && body.expansion.contains) || []) {
+          if (c.code && !results.some((r) => r.code === String(c.code))) {
+            results.push({ scheme: "SCT", code: String(c.code), meaning: String(c.display || c.code), cids: [] });
+          }
+        }
+        return results;
+      }
+
+      const searchRadlex = (query, signal) => searchBioPortal("RADLEX", query, signal);
+
+      // Code of a BioPortal class in DICOM: `RID…` of RadLex, the concept id
+      // of SNOMED CT.
+      const BIOPORTAL = {
+        RADLEX: { scheme: "RADLEX", code: (id) => (id.match(/RID\d+$/) || [])[0] },
+        SNOMEDCT: { scheme: "SCT", code: (id) => (id.match(/\/SNOMEDCT\/(\d+)$/) || [])[1] },
+      };
+
+      // An ontology of BioPortal (the user's API key): its search API, or for
+      // a RadLex code (`RID…`, which the search does not find) its class.
+      async function searchBioPortal(ontology, query, signal) {
+        const key = encodeURIComponent($("#picker-bioportal").value.trim());
+        const { scheme, code } = BIOPORTAL[ontology];
+        const get = async (url) => {
+          const response = await fetch(`${url}&apikey=${key}`, { headers: { Accept: "application/json" }, signal });
+          if (response.status === 404) return null;
+          // A wrong (or revoked) key: 401, or 403 for some accounts.
+          if (response.status === 401 || response.status === 403) throw Object.assign(new Error(t("badKey")), { badKey: true });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        };
+        const root = "https://data.bioontology.org";
+        const plain = "display_context=false&display_links=false";
+        let items;
+        if (ontology === "RADLEX" && /^RID\d+$/i.test(query)) {
+          const id = encodeURIComponent(`http://www.radlex.org/RID/${query.toUpperCase()}`);
+          const found = await get(`${root}/ontologies/RADLEX/classes/${id}?${plain}`);
+          items = found ? [found] : [];
+        } else {
+          const body = await get(`${root}/search?ontologies=${ontology}&${plain}&pagesize=${MAX_RESULTS}&q=${encodeURIComponent(query)}`);
+          items = (body && body.collection) || [];
+        }
+        const results = [];
+        for (const item of items) {
+          const value = code(String(item["@id"] || ""));
+          if (value && item.prefLabel && !results.some((r) => r.code === value)) {
+            results.push({ scheme, code: value, meaning: String(item.prefLabel), cids: [] });
+          }
+        }
+        return results;
+      }
+
+      // Whether the chosen online source needs the BioPortal key.
+      const onBioPortal = () => picker.source === "radlex" || (picker.source === "snomed" && $("#picker-snomed-via").value === "bioportal");
+
+      // `replace`: the last choice made with « Replace the text… » on a question or
+      // an answer that had a text, kept for the next codes of the session.
+      const picker = { node: null, source: "catalog", timer: 0, abort: null, results: [], current: -1, catalog: null, replace: false };
+
+      // The standard-code button of a question or an answer: « Code… », or
+      // the code chosen (click: change it; ✕: back to a generated code).
+      function codeButton(node, testid) {
+        return el("span", { class: "code-holder", "data-code-button-of": node.id, "data-testid-base": testid }, codeButtonContent(node, testid));
+      }
+      function codeButtonContent(node, testid) {
+        if (node.auto || !node.value) {
+          // An answer that still needs its ontology code says so.
+          const needed = model.requireOntology && !node.choices;
+          return el("button", {
+            type: "button",
+            class: needed ? "ghost code-pick needed" : "ghost code-pick",
+            text: t("pickCode"),
+            title: t("pickCodeTitle"),
+            "data-testid": `${testid}-pick`,
+            onclick: () => openPicker(node),
+          });
+        }
+        const k = `${node.scheme} ${node.value}`;
+        return el(
+          "span",
+          { class: "code-pill", "data-testid": `${testid}-pill` },
+          el("button", { type: "button", class: "code", text: k, title: t("codeTitle", { k }), onclick: () => openPicker(node) }),
+          el("button", {
+            type: "button",
+            class: "clear",
+            text: "✕",
+            title: t("codeClear"),
+            "aria-label": t("codeClear"),
+            "data-testid": `${testid}-clear`,
+            onclick: () => {
+              node.auto = true;
+              changed();
+            },
+          })
+        );
+      }
+      function syncCodeButtons() {
+        for (const q of model.questions) {
+          for (const node of [q, ...q.choices]) {
+            const holder = document.querySelector(`[data-code-button-of="${node.id}"]`);
+            if (holder) holder.replaceChildren(codeButtonContent(node, holder.dataset.testidBase));
+          }
+        }
+      }
+
+      function openPicker(node) {
+        picker.node = node;
+        const text = node.meaning.trim();
+        $("#picker-title").textContent = text ? t("pickerTitle", { t: text }) : t("pickerUntitled");
+        $("#picker-query").value = text;
+        // An empty text always takes the code's meaning; a text follows the
+        // user's last choice.
+        $("#picker-replace").checked = !text || picker.replace;
+        $("#picker-fhir").value = readSetting(FHIR_KEY, DEFAULT_FHIR);
+        $("#picker-bioportal").value = readSetting(BIOPORTAL_KEY, "");
+        $("#picker-snomed-via").value = readSetting(SNOMED_VIA_KEY, "fhir");
+        setSource(picker.source);
+        if (!$("#picker").open) $("#picker").showModal();
+        $("#picker-query").focus();
+        $("#picker-query").select();
+      }
+
+      function setSource(source) {
+        picker.source = source;
+        document.querySelectorAll("#picker .tabs button").forEach((b) => b.classList.toggle("active", b.dataset.source === source));
+        $("#picker-scheme").hidden = source !== "catalog";
+        $("#picker-group").hidden = source !== "catalog";
+        $("#picker-snomed-settings").hidden = source !== "snomed";
+        $("#picker-fhir-settings").hidden = source !== "snomed" || $("#picker-snomed-via").value !== "fhir";
+        $("#picker-bioportal-settings").hidden = !onBioPortal();
+        search(true);
+      }
+
+      function showNote(text, error) {
+        picker.results = [];
+        picker.current = -1;
+        $("#picker-results").replaceChildren(el("li", { class: error ? "note error" : "note", "data-testid": "code-results-note", text }));
+      }
+
+      function fillGroups(data) {
+        const select = $("#picker-group");
+        if (select.dataset.lang === lang && select.options.length > 1) return;
+        const chosen = select.value;
+        select.replaceChildren(
+          el("option", { value: "", text: t("allGroups") }),
+          ...GROUPS.filter((n) => data.cids[n]).map((n) => el("option", { value: String(n), text: `CID ${n} · ${data.cids[n]}` }))
+        );
+        select.value = chosen;
+        select.dataset.lang = lang;
+      }
+
+      // Searches the chosen source: the catalogue at once, online ones once
+      // typing pauses (`now`: without waiting).
+      function search(now) {
+        clearTimeout(picker.timer);
+        if (picker.abort) picker.abort.abort();
+        picker.abort = null;
+        const query = $("#picker-query").value.trim();
+        if (picker.source === "catalog") {
+          if (!picker.catalog) showNote(t("searching"));
+          loadCatalog().then(
+            (data) => {
+              picker.catalog = data;
+              fillGroups(data);
+              if (picker.source !== "catalog" || $("#picker-query").value.trim() !== query) return;
+              const group = Number($("#picker-group").value) || 0;
+              showResults(searchCatalog(data, query, $("#picker-scheme").value, group), query || group);
+            },
+            (e) => showNote(t("catalogError") + (e && e.message ? e.message : e), true)
+          );
+          return;
+        }
+        if (!query) return showNote(t("typeToSearch"));
+        if (onBioPortal() && !$("#picker-bioportal").value.trim()) return showNote(t("needKey"));
+        showNote(t("searching"));
+        const source = picker.source;
+        picker.timer = setTimeout(
+          () => {
+            const abort = new AbortController();
+            picker.abort = abort;
+            (source === "snomed" ? searchSnomed : searchRadlex)(query, abort.signal).then(
+              (results) => picker.abort === abort && showResults(results, true),
+              (e) => picker.abort === abort && showNote(e && e.badKey ? e.message : t("onlineError") + (e && e.message ? e.message : e), true)
+            );
+          },
+          now ? 0 : 400
+        );
+      }
+
+      function showResults(results, searched) {
+        if (!searched) return showNote(t("typeToSearch"));
+        if (!results.length) return showNote(t("noResult"));
+        picker.results = results.slice(0, MAX_RESULTS);
+        picker.current = 0;
+        const names = (picker.catalog && picker.catalog.cids) || {};
+        const items = picker.results.map((r, i) =>
+          el(
+            "li",
+            {
+              role: "option",
+              class: i === 0 ? "current" : null,
+              "data-testid": "code-result",
+              "data-scheme": r.scheme,
+              "data-code": r.code,
+              onclick: () => choose(r),
+              onmousemove: () => highlight(i),
+            },
+            el("span", { class: "meaning", text: r.meaning }),
+            el("span", { class: "code", text: `${r.scheme} ${r.code}` }),
+            r.cids.length
+              ? el("span", {
+                  class: "groups",
+                  text: byRelevance(r.cids)
+                    .map((n) => (names[n] ? `CID ${n} ${names[n]}` : `CID ${n}`))
+                    .join(" · "),
+                })
+              : null
+          )
+        );
+        if (results.length > MAX_RESULTS) {
+          items.push(el("li", { class: "note", text: t("moreResults", { n: MAX_RESULTS }) }));
+        }
+        $("#picker-results").replaceChildren(...items);
+        $("#picker-results").scrollTop = 0;
+      }
+
+      // Context groups of a code, those offered as filters (segmentations
+      // first) before the others.
+      function byRelevance(cids) {
+        const rank = (n) => (GROUPS.includes(n) ? GROUPS.indexOf(n) : GROUPS.length);
+        return [...cids].sort((a, b) => rank(a) - rank(b) || a - b);
+      }
+
+      function highlight(i) {
+        picker.current = i;
+        const items = document.querySelectorAll('#picker-results [data-testid="code-result"]');
+        items.forEach((li, j) => li.classList.toggle("current", j === i));
+        if (items[i]) items[i].scrollIntoView({ block: "nearest" });
+      }
+
+      function choose(result) {
+        const node = picker.node;
+        const replace = $("#picker-replace").checked;
+        $("#picker").close();
+        if (!node) return;
+        if (node.meaning.trim()) picker.replace = replace;
+        node.value = result.code;
+        node.scheme = result.scheme;
+        node.auto = false;
+        if (replace) node.meaning = result.meaning;
+        changed();
+        toast(`${t("codePicked")}${result.scheme} ${result.code} · ${result.meaning}`);
+      }
+
+      function moveItem(list, index, delta) {
+        const to = index + delta;
+        if (to < 0 || to >= list.length) return;
+        const [item] = list.splice(index, 1);
+        list.splice(to, 0, item);
+      }
+
+      function codeInputs(node, testid) {
+        return el(
+          "span",
+          { class: "codes" },
+          el("input", {
+            class: "mono",
+            placeholder: t("value"),
+            title: `${t("code")} : ${t("value")}`,
+            value: node.value,
+            "data-testid": `${testid}-value`,
+            "data-code-of": node.id,
+            oninput: (ev) => {
+              node.auto = false;
+              node.value = ev.target.value.trim();
+              syncCodes();
+              changed(false);
+            },
+          }),
+          el("input", {
+            class: "mono",
+            placeholder: t("schemeShort"),
+            title: `${t("code")} : ${t("schemeShort")}`,
+            value: node.scheme,
+            "data-testid": `${testid}-scheme`,
+            "data-scheme-of": node.id,
+            oninput: (ev) => {
+              node.auto = false;
+              node.scheme = ev.target.value.trim();
+              syncCodes();
+              changed(false);
+            },
+          }),
+          el(
+            "label",
+            { class: "auto" },
+            el("input", {
+              type: "checkbox",
+              checked: node.auto,
+              "data-auto-of": node.id,
+              onchange: (ev) => {
+                node.auto = ev.target.checked;
+                syncCodes();
+                changed(false);
+              },
+            }),
+            t("auto")
+          )
+        );
+      }
+
+      // Shows the generated codes in their fields without rebuilding the
+      // form (the focus stays where it is).
+      function syncCodes() {
+        resolveCodes();
+        for (const q of model.questions) {
+          for (const node of [q, ...q.choices]) {
+            const value = document.querySelector(`[data-code-of="${node.id}"]`);
+            const scheme = document.querySelector(`[data-scheme-of="${node.id}"]`);
+            const auto = document.querySelector(`[data-auto-of="${node.id}"]`);
+            if (value && document.activeElement !== value) value.value = node.value;
+            if (scheme && document.activeElement !== scheme) scheme.value = node.scheme;
+            if (auto) auto.checked = node.auto;
+          }
+        }
+        syncCodeButtons();
+      }
+
+      function renderQuestions() {
+        resolveCodes();
+        const box = $("#questions");
+        box.replaceChildren();
+        if (!model.questions.length) {
+          box.append(el("p", { class: "empty", text: t("noQuestion") }));
+          return;
+        }
+        model.questions.forEach((q, qi) => {
+          const choices = el(
+            "table",
+            { class: "choices" },
+            el(
+              "thead",
+              {},
+              el(
+                "tr",
+                {},
+                q.isLabel ? el("th", { class: "narrow col-colour", text: t("colour") }) : null,
+                el("th", { text: t("answer") }),
+                showCodes ? el("th", { class: "col-code", text: t("code") }) : null,
+                el("th", { class: "narrow col-actions" })
+              )
+            ),
+            el(
+              "tbody",
+              {},
+              q.choices.map((c, ci) =>
+                el(
+                  "tr",
+                  { "data-testid": "builder-choice" },
+                  q.isLabel
+                    ? el(
+                        "td",
+                        { class: "narrow" },
+                        el("input", {
+                          type: "color",
+                          value: c.colour || "#888888",
+                          "data-testid": "builder-choice-colour",
+                          oninput: (ev) => {
+                            c.colour = ev.target.value;
+                            changed(false);
+                          },
+                        })
+                      )
+                    : null,
+                  el(
+                    "td",
+                    {},
+                    el(
+                      "div",
+                      { class: "with-code" },
+                      wrappingText({
+                        value: c.meaning,
+                        placeholder: `${t("answer")} ${ci + 1}`,
+                        "data-testid": "builder-choice-meaning",
+                        oninput: (ev) => {
+                          c.meaning = ev.target.value;
+                          syncCodes();
+                          changed(false);
+                        },
+                      }),
+                      codeButton(c, "builder-choice-code")
+                    )
+                  ),
+                  showCodes ? el("td", { class: "code" }, codeInputs(c, "builder-choice-code")) : null,
+                  el(
+                    "td",
+                    { class: "narrow" },
+                    el("button", { type: "button", class: "ghost", title: t("up"), text: "↑", disabled: ci === 0, onclick: () => (moveItem(q.choices, ci, -1), changed()) }),
+                    el("button", {
+                      type: "button",
+                      class: "ghost",
+                      title: t("down"),
+                      text: "↓",
+                      disabled: ci === q.choices.length - 1,
+                      onclick: () => (moveItem(q.choices, ci, 1), changed()),
+                    }),
+                    el("button", {
+                      type: "button",
+                      class: "ghost danger",
+                      title: t("remove"),
+                      text: "✕",
+                      "data-testid": "builder-choice-remove",
+                      onclick: () => {
+                        q.choices.splice(ci, 1);
+                        for (const other of model.questions) other.conditions = other.conditions.filter((d) => d.choice !== c.id);
+                        changed();
+                      },
+                    })
+                  )
+                )
+              )
+            )
+          );
+          const earlier = model.questions.slice(0, qi);
+          const conditions = el(
+            "div",
+            { class: "conditions" },
+            el(
+              "div",
+              { class: "row" },
+              el("span", { class: "lbl", text: t("conditions") }),
+              q.conditions.length ? el("span", { class: "muted", text: t("conditionsHelp") }) : el("span", { class: "muted", text: t("conditionsNone") }),
+              el("button", {
+                type: "button",
+                class: "ghost",
+                text: t("addCondition"),
+                "data-testid": "builder-add-condition",
+                disabled: !earlier.length,
+                title: earlier.length ? null : t("noEarlier"),
+                onclick: () => {
+                  const target = earlier[earlier.length - 1];
+                  q.conditions.push({ question: target.id, choice: (target.choices[0] || {}).id || "" });
+                  changed();
+                },
+              })
+            ),
+            q.conditions.map((d, di) => {
+              const target = earlier.find((e) => e.id === d.question);
+              return el(
+                "div",
+                { class: "condition", "data-testid": "builder-condition" },
+                el(
+                  "select",
+                  {
+                    "data-testid": "builder-condition-question",
+                    onchange: (ev) => {
+                      d.question = ev.target.value;
+                      const chosen = earlier.find((e) => e.id === d.question);
+                      d.choice = (chosen && chosen.choices[0] && chosen.choices[0].id) || "";
+                      changed();
+                    },
+                  },
+                  earlier.map((e, ei) =>
+                    el("option", { value: e.id, selected: e.id === d.question }, `${ei + 1}. ${e.label.trim() || e.meaning.trim() || t("question")}`)
+                  )
+                ),
+                el("span", { class: "muted", text: t("conditionAnswered") }),
+                el(
+                  "select",
+                  {
+                    "data-testid": "builder-condition-choice",
+                    onchange: (ev) => {
+                      d.choice = ev.target.value;
+                      changed();
+                    },
+                  },
+                  (target ? target.choices : []).map((c, ci) =>
+                    el("option", { value: c.id, selected: c.id === d.choice }, c.meaning.trim() || `${t("answer")} ${ci + 1}`)
+                  )
+                ),
+                el("button", {
+                  type: "button",
+                  class: "ghost danger",
+                  title: t("remove"),
+                  text: "✕",
+                  onclick: () => {
+                    q.conditions.splice(di, 1);
+                    changed();
+                  },
+                })
+              );
+            })
+          );
+          box.append(
+            el(
+              "div",
+              { class: q.isLabel ? "question label-question" : "question", "data-testid": "builder-question" },
+              el(
+                "div",
+                { class: "question-head" },
+                el("span", { class: "num", text: `${qi + 1}.` }),
+                el(
+                  "div",
+                  { class: "with-code" },
+                  wrappingText({
+                    class: "meaning",
+                    value: q.meaning,
+                    placeholder: t("questionText"),
+                    "data-testid": "builder-question-meaning",
+                    oninput: (ev) => {
+                      q.meaning = ev.target.value;
+                      syncCodes();
+                      changed(false);
+                    },
+                  }),
+                  codeButton(q, "builder-question-code")
+                ),
+                el("button", { type: "button", class: "ghost", title: t("up"), text: "↑", disabled: qi === 0, onclick: () => (moveItem(model.questions, qi, -1), dropBadConditions(), changed()) }),
+                el("button", {
+                  type: "button",
+                  class: "ghost",
+                  title: t("down"),
+                  text: "↓",
+                  disabled: qi === model.questions.length - 1,
+                  onclick: () => (moveItem(model.questions, qi, 1), dropBadConditions(), changed()),
+                }),
+                el("button", {
+                  type: "button",
+                  class: "ghost danger",
+                  title: t("remove"),
+                  text: "✕",
+                  "data-testid": "builder-question-remove",
+                  onclick: () => {
+                    if (q.meaning.trim() && !confirm(t("removeQuestion"))) return;
+                    model.questions.splice(qi, 1);
+                    dropBadConditions();
+                    changed();
+                  },
+                })
+              ),
+              el(
+                "div",
+                { class: "row" },
+                el(
+                  "label",
+                  { class: "chip" + (q.isLabel ? " on" : "") },
+                  el("input", {
+                    type: "radio",
+                    name: "label-question",
+                    checked: q.isLabel,
+                    "data-testid": "builder-question-is-label",
+                    onchange: () => {
+                      model.questions.forEach((other) => (other.isLabel = other === q));
+                      q.choices.forEach((c, ci) => {
+                        if (!c.colour) c.colour = DEFAULT_COLOURS[ci % DEFAULT_COLOURS.length];
+                      });
+                      changed();
+                    },
+                  }),
+                  t("isLabel")
+                )
+              ),
+              el(
+                "div",
+                { class: "row" },
+                el("span", { class: "lbl", text: t("questionLabel") }),
+                el("input", {
+                  value: q.label,
+                  placeholder: t("questionLabelHelp"),
+                  style: "flex: 1",
+                  "data-testid": "builder-question-label",
+                  oninput: (ev) => {
+                    q.label = ev.target.value;
+                    changed(false);
+                  },
+                })
+              ),
+              showCodes ? el("div", { class: "row" }, el("span", { class: "lbl", text: t("code") }), codeInputs(q, "builder-question-code")) : null,
+              el("div", { class: "row" }, el("span", { class: "lbl", text: t("answers") })),
+              choices,
+              el("button", {
+                type: "button",
+                class: "ghost",
+                text: t("addAnswer"),
+                "data-testid": "builder-add-choice",
+                onclick: () => {
+                  q.choices.push(emptyChoice(q.isLabel ? DEFAULT_COLOURS[q.choices.length % DEFAULT_COLOURS.length] : ""));
+                  changed();
+                  const inputs = document.querySelectorAll(`[data-testid="builder-question"]:nth-child(${qi + 1}) [data-testid="builder-choice-meaning"]`);
+                  if (inputs.length) inputs[inputs.length - 1].focus();
+                },
+              }),
+              conditions
+            )
+          );
+        });
+      }
+
+      // Conditions left pointing to a question below (after a move) or to
+      // a removed one are dropped.
+      function dropBadConditions() {
+        model.questions.forEach((q, i) => {
+          const earlier = model.questions.slice(0, i);
+          q.conditions = q.conditions.filter((d) => {
+            const target = earlier.find((e) => e.id === d.question);
+            return target && target.choices.some((c) => c.id === d.choice);
+          });
+        });
+      }
+
+      function renderSide() {
+        const json = JSON.stringify(toJson(), null, 2);
+        $("#json").textContent = json;
+        const { errors, warnings } = issues();
+        const list = $("#issues");
+        list.replaceChildren();
+        for (const e of errors) list.append(el("li", { class: "error", text: e }));
+        for (const w of warnings) list.append(el("li", { class: "warning", text: w }));
+        if (!errors.length) list.prepend(el("li", { class: "ok", text: t("ok"), "data-testid": "builder-valid" }));
+        $("#download").disabled = errors.length > 0;
+        renderTry();
+      }
+
+      // The questionnaire as the viewer shows it, with its conditions
+      // (Questionnaire::visible / normalize of oxideviewer-core).
+      let tryAnswers = {};
+      function renderTry() {
+        const box = $("#try");
+        box.replaceChildren(el("p", { class: "muted", text: t("tryHelp") }));
+        const qs = model.questions.filter((q) => q.meaning.trim() && q.choices.length);
+        if (!qs.length) {
+          box.append(el("p", { class: "empty", text: t("tryEmpty") }));
+          return;
+        }
+        for (let pass = 0; pass <= qs.length; pass++) {
+          const shown = visibleQuestions(qs);
+          const next = {};
+          for (const q of shown) {
+            const chosen = q.choices.some((c) => c.id === tryAnswers[q.id]) ? tryAnswers[q.id] : q.choices[0].id;
+            next[q.id] = chosen;
+          }
+          const same = JSON.stringify(next) === JSON.stringify(tryAnswers);
+          tryAnswers = next;
+          if (same) break;
+        }
+        for (const q of visibleQuestions(qs)) {
+          const select = el(
+            "select",
+            {
+              "data-testid": "builder-try-question",
+              onchange: (ev) => {
+                tryAnswers[q.id] = ev.target.value;
+                renderTry();
+              },
+            },
+            q.choices.map((c, ci) => el("option", { value: c.id, selected: c.id === tryAnswers[q.id] }, c.meaning.trim() || `${t("answer")} ${ci + 1}`))
+          );
+          const chosen = q.choices.find((c) => c.id === tryAnswers[q.id]);
+          box.append(
+            el(
+              "div",
+              { class: "q" },
+              el(
+                "label",
+                {},
+                q.isLabel && chosen && chosen.colour ? el("span", { class: "swatch", style: `background: ${chosen.colour}` }) : null,
+                q.label.trim() || q.meaning.trim()
+              ),
+              select
+            )
+          );
+        }
+      }
+      function visibleQuestions(qs) {
+        const shown = [];
+        for (const q of qs) {
+          const ok =
+            !q.conditions.length ||
+            q.conditions.some((d) => shown.some((s) => s.id === d.question) && tryAnswers[d.question] === d.choice);
+          if (ok) shown.push(q);
+        }
+        return shown;
+      }
+
+      function render() {
+        applyTexts();
+        renderWorkflowFields();
+        renderQuestions();
+        renderSide();
+      }
+
+      // `rebuild`: the form's structure changed (else only the side panel
+      // and the draft are refreshed, keeping the focus).
+      function changed(rebuild = true) {
+        if (rebuild) renderQuestions();
+        renderSide();
+        saveDraft();
+      }
+
+      let toastTimer = null;
+      function toast(text, error) {
+        const node = $("#toast");
+        node.textContent = text;
+        node.className = error ? "toast shown error" : "toast shown";
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => (node.className = "toast"), 2400);
+      }
+
+      // ---------------------------------------------------------------
+      // Import: a bare list, a workflow object, or a config.json (or the
+      // body of a JS object such as `characteristicOptionsList: [...]`).
+      // ---------------------------------------------------------------
+      function parseLoose(text) {
+        try {
+          return JSON.parse(text);
+        } catch (first) {
+          // JavaScript object literal: unquoted keys, single quotes,
+          // comments and trailing commas.
+          let body = text
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/(^|[^:"'])\/\/.*$/gm, "$1")
+            .trim()
+            .replace(/^(export\s+default|module\.exports\s*=|const\s+\w+\s*=)\s*/, "")
+            .replace(/;\s*$/, "");
+          if (!body.startsWith("{") && !body.startsWith("[")) body = `{${body}}`;
+          const json = body
+            .replace(/'((?:[^'\\]|\\.)*)'/g, (_, s) => JSON.stringify(s.replace(/\\'/g, "'")))
+            .replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":')
+            .replace(/,(\s*[}\]])/g, "$1");
+          try {
+            return JSON.parse(json);
+          } catch (_) {
+            throw first;
+          }
+        }
+      }
+
+      function fromJson(json, fileName) {
+        let entries = [];
+        if (Array.isArray(json)) entries.push({ name: fileName, characteristicOptionsList: json });
+        else if (json && typeof json === "object") {
+          if (Array.isArray(json.characteristicOptionsList)) entries.push(json);
+          if (Array.isArray(json.segmentationWorkflows)) entries.push(...json.segmentationWorkflows);
+        }
+        entries = entries.filter((e) => e && Array.isArray(e.characteristicOptionsList));
+        if (!entries.length) throw new Error("characteristicOptionsList ?");
+        let entry = entries[0];
+        if (entries.length > 1) {
+          const n = Number(prompt(t("pickWorkflow", { n: entries.length }), "1"));
+          if (!Number.isInteger(n) || n < 1 || n > entries.length) return null;
+          entry = entries[n - 1];
+        }
+        const workflow = {
+          name: String(entry.name || fileName || ""),
+          description: String(entry.description || ""),
+          modalities: Array.isArray(entry.modalities) ? entry.modalities.map((m) => String(m).trim().toUpperCase()).filter(Boolean) : [],
+          requireOntology: entry.requireOntologyCodes === true,
+          lungRads: entry.lungRads === undefined ? null : entry.lungRads,
+          scheme: model.scheme || "99LOCAL",
+          questions: [],
+        };
+        const byKey = new Map();
+        for (const item of entry.characteristicOptionsList) {
+          const concept = item.ConceptNameCodeSequence || {};
+          const q = {
+            id: id(),
+            meaning: String(concept.meaning || ""),
+            label: String(item.label || ""),
+            value: String(concept.value || ""),
+            scheme: String(concept.schemeDesignator || ""),
+            auto: false,
+            isLabel: item.isSegmentationLabel === true,
+            choices: (Array.isArray(item.choices) ? item.choices : []).map((c) => ({
+              id: id(),
+              meaning: String(c.meaning || ""),
+              value: String(c.value || ""),
+              scheme: String(c.schemeDesignator || ""),
+              auto: false,
+              colour: rgbToHex(c.rbgValues),
+            })),
+            conditions: [],
+            dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn : [],
+          };
+          byKey.set(`${q.scheme}-${q.value}`, q);
+          workflow.questions.push(q);
+        }
+        for (const q of workflow.questions) {
+          for (const pair of q.dependsOn) {
+            if (!Array.isArray(pair)) continue;
+            const target = byKey.get(pair[0]);
+            const choice = target && target.choices.find((c) => `${c.scheme}-${c.value}` === pair[1]);
+            if (target && choice) q.conditions.push({ question: target.id, choice: choice.id });
+          }
+          delete q.dependsOn;
+        }
+        return workflow;
+      }
+
+      // The example workflow, per language (English when missing).
+      const EXAMPLE_TEXTS = {
+        en: {
+          name: "Lung nodules (example)",
+          finding: ["Finding", ["Solid nodule", "Ground-glass nodule", "Cyst"]],
+          lobe: ["Lobe", ["Not answered", "Right upper lobe", "Middle lobe", "Right lower lobe", "Left upper lobe", "Left lower lobe"]],
+          spiculation: ["Spiculation", ["No", "Yes"]],
+          wall: ["Cyst wall", ["Thin (< 2 mm)", "Thick (≥ 2 mm)"]],
+        },
+        fr: {
+          name: "Nodules pulmonaires (exemple)",
+          finding: ["Constat", ["Nodule solide", "Nodule en verre dépoli", "Kyste"]],
+          lobe: ["Lobe", ["Non renseigné", "Lobe supérieur droit", "Lobe moyen", "Lobe inférieur droit", "Lobe supérieur gauche", "Lobe inférieur gauche"]],
+          spiculation: ["Spiculation", ["Non", "Oui"]],
+          wall: ["Paroi du kyste", ["Fine (< 2 mm)", "Épaisse (≥ 2 mm)"]],
+        },
+        de: {
+          name: "Lungenrundherde (Beispiel)",
+          finding: ["Befund", ["Solider Rundherd", "Milchglasrundherd", "Zyste"]],
+          lobe: ["Lappen", ["Keine Angabe", "Rechter Oberlappen", "Mittellappen", "Rechter Unterlappen", "Linker Oberlappen", "Linker Unterlappen"]],
+          spiculation: ["Spikulierung", ["Nein", "Ja"]],
+          wall: ["Zystenwand", ["Dünn (< 2 mm)", "Dick (≥ 2 mm)"]],
+        },
+      };
+
+      function example() {
+        const texts = EXAMPLE_TEXTS[lang] || EXAMPLE_TEXTS.en;
+        const w = {
+          name: texts.name,
+          description: "",
+          modalities: ["CT"],
+          scheme: model.scheme || "99LOCAL",
+          questions: [],
+        };
+        const q = ([meaning, choices], isLabel, colours) => {
+          const question = emptyQuestion(isLabel);
+          question.meaning = meaning;
+          question.choices = choices.map((m, i) => {
+            const c = emptyChoice(colours ? colours[i] : "");
+            c.meaning = m;
+            return c;
+          });
+          w.questions.push(question);
+          return question;
+        };
+        const finding = q(texts.finding, true, ["#78f082", "#78e6e6", "#e64b32"]);
+        finding.value = "121071";
+        finding.scheme = "DCM";
+        finding.auto = false;
+        q(texts.lobe);
+        const spiculation = q(texts.spiculation);
+        spiculation.conditions.push({ question: finding.id, choice: finding.choices[0].id });
+        const wall = q(texts.wall);
+        wall.conditions.push({ question: finding.id, choice: finding.choices[2].id });
+        return w;
+      }
+
+      function download() {
+        const json = JSON.stringify(toJson(), null, 2) + "\n";
+        const name = (slug(model.name).toLowerCase() || "workflow") + ".json";
+        const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+        const a = el("a", { href: url, download: name });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast(t("downloaded") + name);
+      }
+
+      async function copy() {
+        const json = JSON.stringify(toJson(), null, 2);
+        try {
+          await navigator.clipboard.writeText(json);
+        } catch (_) {
+          const area = el("textarea", { style: "position:fixed;top:-1000px" });
+          area.value = json;
+          document.body.append(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
+        toast(t("copied"));
+      }
+
+      // ---------------------------------------------------------------
+      // Wiring.
+      // ---------------------------------------------------------------
+      $("#lang").addEventListener("change", (ev) => {
+        lang = ev.target.value;
+        try {
+          localStorage.setItem(LANG_KEY, lang);
+        } catch (_) {}
+        render();
+      });
+      $("#require-ontology").addEventListener("change", (ev) => {
+        model.requireOntology = ev.target.checked;
+        renderWorkflowFields();
+        changed();
+      });
+      // The settings gear opens the dialog of the language; Escape, a
+      // click outside or « Close » close it.
+      const settings = $("#settings");
+      $("#settings-toggle").addEventListener("click", () => {
+        settings.showModal();
+        $("#settings-toggle").setAttribute("aria-expanded", "true");
+        $("#lang").focus();
+      });
+      settings.addEventListener("close", () => $("#settings-toggle").setAttribute("aria-expanded", "false"));
+      settings.addEventListener("click", (ev) => {
+        // The backdrop: a click on the dialog element outside its box.
+        const r = settings.getBoundingClientRect();
+        const inside = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+        if (ev.target === settings && !inside) settings.close();
+      });
+      $("#settings-close").addEventListener("click", () => settings.close());
+      $("#name").addEventListener("input", (ev) => {
+        model.name = ev.target.value;
+        changed(false);
+      });
+      $("#description").addEventListener("input", (ev) => {
+        model.description = ev.target.value;
+        changed(false);
+      });
+      $("#scheme").addEventListener("input", (ev) => {
+        model.scheme = ev.target.value.trim();
+        syncCodes();
+        changed(false);
+      });
+      $("#show-codes").addEventListener("change", (ev) => {
+        showCodes = ev.target.checked;
+        try {
+          localStorage.setItem(CODES_KEY, showCodes ? "1" : "0");
+        } catch (_) {}
+        renderWorkflowFields();
+        renderQuestions();
+      });
+      $("#add-question").addEventListener("click", () => {
+        model.questions.push(emptyQuestion(!model.questions.some((q) => q.isLabel)));
+        changed();
+        const inputs = document.querySelectorAll('[data-testid="builder-question-meaning"]');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      });
+      $("#example").addEventListener("click", () => {
+        model = example();
+        tryAnswers = {};
+        render();
+        saveDraft();
+      });
+      $("#reset").addEventListener("click", () => {
+        if (!confirm(t("resetConfirm"))) return;
+        model = emptyWorkflow();
+        tryAnswers = {};
+        render();
+        saveDraft();
+      });
+      $("#import").addEventListener("change", async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = "";
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const stem = file.name.replace(/\.[^.]*$/, "");
+          const workflow = fromJson(parseLoose(text), stem);
+          if (!workflow) return;
+          model = workflow;
+          tryAnswers = {};
+          render();
+          saveDraft();
+          toast(t("imported") + file.name);
+        } catch (e) {
+          toast(t("importError") + (e && e.message ? e.message : e), true);
+        }
+      });
+      $("#download").addEventListener("click", download);
+      $("#copy").addEventListener("click", copy);
+      document.querySelectorAll(".json-card .tabs button").forEach((button) =>
+        button.addEventListener("click", () => {
+          document.querySelectorAll(".json-card .tabs button").forEach((b) => b.classList.toggle("active", b === button));
+          $("#json").hidden = button.dataset.tab !== "json";
+          $("#try").hidden = button.dataset.tab !== "try";
+        })
+      );
+      document.querySelectorAll("#picker .tabs button").forEach((button) =>
+        button.addEventListener("click", () => {
+          setSource(button.dataset.source);
+          $("#picker-query").focus();
+        })
+      );
+      $("#picker-query").addEventListener("input", () => search(false));
+      $("#picker-query").addEventListener("keydown", (ev) => {
+        const n = picker.results.length;
+        if (ev.key === "ArrowDown" && n) {
+          ev.preventDefault();
+          highlight(Math.min(picker.current + 1, n - 1));
+        } else if (ev.key === "ArrowUp" && n) {
+          ev.preventDefault();
+          highlight(Math.max(picker.current - 1, 0));
+        } else if (ev.key === "Enter") {
+          ev.preventDefault();
+          if (picker.results[picker.current]) choose(picker.results[picker.current]);
+          else search(true);
+        }
+      });
+      $("#picker-scheme").addEventListener("change", () => search(true));
+      $("#picker-group").addEventListener("change", () => search(true));
+      $("#picker-fhir").addEventListener("change", (ev) => {
+        writeSetting(FHIR_KEY, ev.target.value.trim() === DEFAULT_FHIR ? "" : ev.target.value.trim());
+        search(true);
+      });
+      $("#picker-snomed-via").addEventListener("change", (ev) => {
+        writeSetting(SNOMED_VIA_KEY, ev.target.value === "fhir" ? "" : ev.target.value);
+        setSource(picker.source);
+      });
+      $("#picker-bioportal").addEventListener("change", (ev) => {
+        writeSetting(BIOPORTAL_KEY, ev.target.value.trim());
+        search(true);
+      });
+      $("#picker-close").addEventListener("click", () => $("#picker").close());
+      // A click beside the dialog (on its backdrop) closes it.
+      $("#picker").addEventListener("click", (ev) => {
+        if (ev.target === $("#picker")) $("#picker").close();
+      });
+      $("#picker").addEventListener("close", () => {
+        clearTimeout(picker.timer);
+        if (picker.abort) picker.abort.abort();
+        picker.abort = null;
+        picker.node = null;
+      });
+
+      render();
+    </script>
+  </body>
+</html>

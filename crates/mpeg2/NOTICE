@@ -1,0 +1,16 @@
+oxideviewer-mpeg2: the MPEG-2 / MPEG-1 video decoder of craft-libs, vendored into OxideViewer.
+
+craft-libs
+Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+Source: https://github.com/storytold/craft-libs at revision
+af2b8cfe05af0759c04d035043f1a55a2fb6021e (2026-11-19), crates/video/src/mpeg2 (decoder only)
+and crates/video/src/budget.rs; the decoder came from FilmCraft
+(https://github.com/storytold/filmcraft, crates/mpeg2v), "Copyright (c) 2026 ArtCraft Team and
+the FilmCraft contributors", under the same licences. The changes made here are listed in
+README.md. The craft-libs NOTICE lists no third-party material for these files.
+
+OxideViewer uses this crate under the MIT License. The crate keeps the licence of its upstream
+(MIT OR Apache-2.0), not OxideViewer's.

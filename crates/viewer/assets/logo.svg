@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>OxideViewer</title>
+  <defs>
+    <!-- The crosshair is cut out of the shown slice, so the logo stays transparent. -->
+    <mask id="crosshair">
+      <rect width="64" height="64" fill="#fff"/>
+      <g stroke="#000" stroke-width="2.4">
+        <path d="M17.5 24.3 L27.6 28.3 M36.4 31.7 L46.5 35.7"/>
+        <path d="M46.5 24.3 L36.4 28.3 M27.6 31.7 L17.5 35.7"/>
+      </g>
+    </mask>
+  </defs>
+  <!-- Scanner gantry, broken where the stack goes through it. -->
+  <g fill="none" stroke="#e1e1e1" stroke-width="3.2">
+    <path d="M9.1 22 A25 25 0 0 1 54.9 22"/>
+    <path d="M12 47 A25 25 0 0 0 52 47"/>
+  </g>
+  <!-- The next slice of the stack. -->
+  <path d="M4 38 L8 38 L32 47 L56 38 L60 38 L32 50.6 Z" fill="#e1e1e1"/>
+  <!-- The shown slice, in oxide. -->
+  <path d="M4 30 L32 19 L60 30 L32 41 Z" fill="#d4622a" mask="url(#crosshair)"/>
+</svg>

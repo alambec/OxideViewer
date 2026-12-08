@@ -1,0 +1,70 @@
+# Security audit of the dependencies, every Monday and when they change: a new advisory can concern a
+# Cargo.lock that did not move, and the base image of the published Docker image ages.
+# - Rust crates: `cargo deny check advisories bans sources` (deny.toml);
+# - Docker image: Trivy on ghcr.io/alambec/oxideviewer:latest (scripts/scan-image.sh, which docker.yml runs before every push), HIGH/CRITICAL
+#   vulnerabilities with a fixed version; a red job means the image should be rebuilt (push a tag): the
+#   Dockerfile's `apk upgrade` takes the fixed packages. Before the first tag, only a notice.
+# A failure is reported by GitHub's notification of a failed run.
+name: Audit de sécurité
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/audit.yml
+      - scripts/scan-image.sh
+
+permissions:
+  contents: read
+
+env:
+  CARGO_DENY_VERSION: 0.22.0
+  # sha256 of the x86_64 musl tarball (its `.sha256` file on the release page): refresh it with the version.
+  CARGO_DENY_SHA256: 98c56e6a408bfa5c3c60744b6015aaa6aa08f743fdeb88386d06fca035bb1786
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions pinned to the commit of their tag (see docker.yml).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: cargo-deny
+        run: |
+          name=cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl
+          curl -fsSL -o "$RUNNER_TEMP/deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/deny.tar.gz" | sha256sum -c --quiet -
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$RUNNER_TEMP"
+          install -m 755 "$RUNNER_TEMP/$name/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
+
+      - run: cargo deny --locked check advisories bans sources
+
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Until a tag has published :latest (docker.yml), the registry answers MANIFEST_UNKNOWN: only a
+      # notice then. Any other error, and any vulnerability found, fails the job.
+      - run: |
+          set +e
+          scripts/scan-image.sh "$IMAGE" 2>&1 | tee "$RUNNER_TEMP/scan.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ] && grep -q MANIFEST_UNKNOWN "$RUNNER_TEMP/scan.log"; then
+            echo "::notice::$IMAGE is not published yet (push a tag): nothing to scan"
+            exit 0
+          fi
+          exit "$status"
+        env:
+          IMAGE: ghcr.io/alambec/oxideviewer:latest
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}

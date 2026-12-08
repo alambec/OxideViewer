@@ -1,0 +1,116 @@
+# Static demo on GitHub Pages (demo.oxideviewer.com): release build of the web
+# app published from the public repository (alambec/OxideViewer) whenever a tag
+# is pushed, reading the public, read-only DICOMweb proxy of the NCI Imaging
+# Data Commons (deploy/github-pages/config.json).
+# Once in the public repository settings:
+# - Pages > Build and deployment > Source: "GitHub Actions", Custom domain:
+#   demo.oxideviewer.com.
+# - Environments > github-pages > Deployment branches and tags: allow tags (*).
+name: Démo GitHub Pages
+
+on:
+  push:
+    tags: ['*']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a running one is not cancelled.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  TRUNK_VERSION: 0.22.1
+  WASM_OPT_VERSION: version_131
+  # sha256 of the x86_64 tarballs downloaded below (the Dockerfile's *_SHA256_X86_64 build args): a download whose sum
+  # differs fails the job. Refresh them when bumping a version, or when Cargo.lock changes wasm-bindgen's:
+  # `curl -fsSL <URL of the tarball> | sha256sum`.
+  TRUNK_SHA256: a1fe5cd6b053f5a76f66b598d296022a7f06f56def6013cc16cd6897d53f5363
+  WASM_OPT_SHA256: b5bf1f0eaf17c63ee588ff7a5954dc8f6ce2c26989051c66f24dfe9ece3e46db
+  WASM_BINDGEN_SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    if: github.repository == 'alambec/OxideViewer'
+    runs-on: ubuntu-latest
+    steps:
+      # Actions pinned to the commit of their tag (a tag can be moved): to update one, take the `^{}` commit of
+      # `git ls-remote --tags https://github.com/<owner>/<repo> <tag>` (the SHA itself when the tag is not annotated).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # base_path: "/<repo>" for a project page, "" for a custom domain.
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+
+      - name: Toolchain Rust (wasm32)
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: pages
+
+      # trunk, wasm-opt and wasm-bindgen installed here with retried downloads;
+      # `trunk build --offline` then uses them and downloads nothing (a timed-out
+      # wasm-opt download used to fail whole builds). Versions as in the
+      # Dockerfile: WASM_OPT_VERSION = `[tools] wasm_opt` of Trunk.toml,
+      # wasm-bindgen from Cargo.lock. Each tarball is downloaded to a file and
+      # its sha256 checked (`get <url> <sha256> <file>`) before it is extracted.
+      - name: Trunk et outils
+        run: |
+          get() {
+            curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 900 -o "$3" "$1"
+            echo "$2  $3" | sha256sum -c - \
+              || { echo "sha256 mismatch for $1: refresh the *_SHA256 variables of pages.yml" >&2; exit 1; }
+          }
+          get "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-musl.tar.gz" \
+            "$TRUNK_SHA256" "$RUNNER_TEMP/trunk.tar.gz"
+          sudo tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C /usr/local/bin trunk
+          get "https://github.com/WebAssembly/binaryen/releases/download/${WASM_OPT_VERSION}/binaryen-${WASM_OPT_VERSION}-x86_64-linux.tar.gz" \
+            "$WASM_OPT_SHA256" "$RUNNER_TEMP/binaryen.tar.gz"
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          sudo mv "$RUNNER_TEMP/binaryen-${WASM_OPT_VERSION}/bin/wasm-opt" /usr/local/bin/
+          bindgen=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+          get "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${bindgen}/wasm-bindgen-${bindgen}-x86_64-unknown-linux-musl.tar.gz" \
+            "$WASM_BINDGEN_SHA256" "$RUNNER_TEMP/wasm-bindgen.tar.gz"
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP"
+          sudo mv "$RUNNER_TEMP/wasm-bindgen-${bindgen}-x86_64-unknown-linux-musl/wasm-bindgen" /usr/local/bin/
+          trunk --version && wasm-opt --version && wasm-bindgen --version
+
+      - name: Build
+        working-directory: crates/viewer
+        env:
+          PUBLIC_URL: ${{ steps.pages.outputs.base_path }}/
+          OXIDEVIEWER_VERSION: ${{ github.ref_name }}
+        run: trunk build --release --offline --public-url "$PUBLIC_URL"
+
+      - name: Configuration de la démo
+        working-directory: crates/viewer/dist
+        run: |
+          # The demo's data sources over the default configuration (segmentation
+          # workflows kept); arrays are replaced, not merged.
+          jq -s '.[0] * .[1]' config.json ../../../deploy/github-pages/config.json > config.demo.json
+          mv config.demo.json config.json
+          jq . config.json
+          # Pages has no SPA fallback: an unknown path (deep link such as
+          # /<repo>/viewer?StudyInstanceUIDs=…) gets 404.html, i.e. the app.
+          cp index.html 404.html
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: crates/viewer/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

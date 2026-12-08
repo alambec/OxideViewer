@@ -1,0 +1,102 @@
+# Docker image of the web app (`viewer` target of the Dockerfile) built on every
+# pushed tag and pushed to the GitHub Container Registry of the alambec
+# organisation: ghcr.io/alambec/oxideviewer:<tag> and :latest. The package is
+# public, which is set once in its settings (GitHub makes a new package private).
+name: Image Docker
+
+on:
+  push:
+    tags: ['*']
+
+permissions:
+  contents: read
+  packages: write
+
+# One build per tag; a newer push of the same tag cancels the running one.
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/alambec/oxideviewer
+
+jobs:
+  image:
+    if: github.repository == 'alambec/OxideViewer'
+    runs-on: ubuntu-latest
+    steps:
+      # Actions pinned to the commit of their tag (a tag can be moved): to update one, take the `^{}` commit of
+      # `git ls-remote --tags https://github.com/<owner>/<repo> <tag>` (the SHA itself when the tag is not annotated).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tags: the git tag as is, and `latest` (added for a tag push by
+      # `flavor: latest=auto`). OCI labels: those of the Dockerfile, the
+      # action's (source repository, which links the package to it, revision,
+      # version, date) over them.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=ref,event=tag
+          labels: org.opencontainers.image.licenses=AGPL-3.0-only OR LicenseRef-OxideViewer-Commercial
+
+      # linux/amd64 only: the arm64 Rust/wasm build under QEMU would take hours.
+      # Built first into the runner's Docker, without pushing, to be scanned. The
+      # layers are cached in the GitHub Actions cache (toolchain, build tools,
+      # dependencies) for the next tag, even when the scan fails.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: viewer
+          platforms: linux/amd64
+          load: true
+          push: false
+          # The docker exporter of `load` takes no attestation: they come with the push below.
+          sbom: false
+          provenance: false
+          tags: oxideviewer-viewer:scan
+          labels: ${{ steps.meta.outputs.labels }}
+          # Version of the settings dialog (the .git is not in the build
+          # context), revision and date of the Dockerfile's OCI labels.
+          build-args: |
+            OXIDEVIEWER_VERSION=${{ github.ref_name }}
+            OXIDEVIEWER_REVISION=${{ github.sha }}
+            OXIDEVIEWER_CREATED=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+          cache-from: type=gha,scope=viewer
+          cache-to: type=gha,scope=viewer,mode=max
+
+      # Known HIGH/CRITICAL vulnerabilities with a fixed version (scripts/scan-image.sh): nothing is
+      # pushed while one remains. Rebuilding (a new tag, or re-running the job once the fix is out) is
+      # usually enough, the Dockerfile's `apk upgrade` taking the fixed packages. Also run every Monday
+      # on :latest by audit.yml.
+      - name: Vulnerability scan
+        run: scripts/scan-image.sh oxideviewer-viewer:scan
+
+      # The same build again, every layer from the builder's cache: the scanned image, pushed with
+      # its tags and attestations.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: viewer
+          platforms: linux/amd64
+          push: true
+          # SBOM (SPDX, every package of the image) and provenance attestations pushed with the image:
+          # `docker buildx imagetools inspect ghcr.io/alambec/oxideviewer:<tag> --format '{{ json .SBOM }}'`.
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            OXIDEVIEWER_VERSION=${{ github.ref_name }}
+            OXIDEVIEWER_REVISION=${{ github.sha }}
+            OXIDEVIEWER_CREATED=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+          cache-from: type=gha,scope=viewer

@@ -1,0 +1,157 @@
+# Serves the OxideViewer web app and relays DICOMweb to the PACS on the same
+# origin (no CORS needed). Rendered by the nginx image at start-up:
+# OXIDEVIEWER_DICOMWEB_UPSTREAM and OXIDEVIEWER_MAX_UPLOAD come from the
+# environment, OXIDEVIEWER_RESOLVER, OXIDEVIEWER_CSP, OXIDEVIEWER_CSP_BUILDER and OXIDEVIEWER_PROXY_SSL_VERIFY
+# from the deploy/docker/*.envsh scripts sourced before the rendering.
+
+# Worker files (decode, PDF, media cells, preferences): with ?v=<hash of their content> (written into index.html
+# by crates/viewer/hooks/worker-version.sh) a URL never changes content.
+map $arg_v $decode_worker_cache {
+    ""      "no-cache";
+    default "public, max-age=31536000, immutable";
+}
+
+# The viewer is opened as GET /?iss=…&launchToken=<secret>, and the default log
+# format writes the query string ($request). Logged URI: the value of a
+# launchToken parameter replaced by REDACTED, the other parameters kept. The
+# app decodes parameter names and takes the first non-empty launchToken, and a
+# map replaces one match only: when a name holds a %-escape (it could decode
+# to launchToken) or launchToken comes more than once, the whole query string
+# is hidden. Tested by deploy/docker/test-log-redaction.sh.
+map $request_uri $oxideviewer_request_uri {
+    "~^(?<oxv_path>[^?]*)\?(?:.*&)?[^=&]*%" "${oxv_path}?REDACTED";
+    "~^(?<oxv_path>[^?]*)\?(?:.*&)?launchToken=(?:.*&)?launchToken=" "${oxv_path}?REDACTED";
+    "~^(?<oxv_pre>.*[?&]launchToken=)[^&]*(?<oxv_post>.*)$" "${oxv_pre}REDACTED${oxv_post}";
+    default $request_uri;
+}
+
+# The image's `main` format, with the redacted request line.
+log_format oxideviewer '$remote_addr - $remote_user [$time_local] '
+                       '"$request_method $oxideviewer_request_uri $server_protocol" '
+                       '$status $body_bytes_sent "$http_referer" '
+                       '"$http_user_agent" "$http_x_forwarded_for"';
+
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    server_tokens off;
+    access_log /var/log/nginx/access.log oxideviewer;
+
+    # Repeated in every location that adds a header of its own: a location with
+    # any add_header inherits none of these.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "DENY" always;
+    # Built at start-up by deploy/docker/16-oxideviewer-csp.envsh from
+    # OXIDEVIEWER_CSP and OXIDEVIEWER_CSP_CONNECT_SRC (hashes of the inline
+    # scripts of index.html); empty with OXIDEVIEWER_CSP=off, and nginx then
+    # sends no header.
+    add_header Content-Security-Policy "${OXIDEVIEWER_CSP}" always;
+
+    gzip on;
+    gzip_vary on;
+    # Files compressed at build time (gzip -9, see the Dockerfile) are sent as is;
+    # the others (config.json, DICOMweb responses) are compressed on the fly.
+    gzip_static on;
+    # application/dicom+json: series metadata, often megabytes, shrinks tenfold or more.
+    gzip_types application/wasm application/javascript text/css application/json application/dicom+json;
+    gzip_min_length 1024;
+
+    # STOW-RS uploads (segmentations, reports).
+    client_max_body_size ${OXIDEVIEWER_MAX_UPLOAD};
+
+    # Resolved at request time (see 15-oxideviewer-resolver.envsh): the app starts
+    # even if the PACS is not reachable yet.
+    location ~ ^/dicom-web/(.*)$ {
+        resolver ${OXIDEVIEWER_RESOLVER} valid=30s;
+        set $dicomweb_upstream "${OXIDEVIEWER_DICOMWEB_UPSTREAM}";
+        proxy_pass $dicomweb_upstream$1$is_args$args;
+        # A HTTPS PACS: its name in the TLS handshake (SNI, not sent by default; servers behind a shared
+        # load balancer close the connection without it) and, with OXIDEVIEWER_DICOMWEB_VERIFY_TLS,
+        # the check of its certificate (17-oxideviewer-upstream.envsh).
+        proxy_ssl_server_name on;
+        proxy_ssl_verify ${OXIDEVIEWER_PROXY_SSL_VERIFY};
+        proxy_ssl_verify_depth 4;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # The OIDC access token goes through to the PACS.
+        proxy_pass_request_headers on;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        # No DICOMweb answer (patient data) in any disk cache: the WebView of the iPad app, a
+        # shared workstation's browser. The viewer keeps its frames in memory. The PACS's own
+        # Cache-Control is dropped: no-store is the strictest.
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        # A location with an add_header inherits none of the server's: repeated, the PACS's own
+        # ones dropped so that none comes twice. These answers are data, never pages: a PACS
+        # answer a browser would show (an HTML error) runs nothing and gets an opaque origin
+        # (sandbox), which the iPad app's bridge refuses.
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header X-Frame-Options;
+        proxy_hide_header Content-Security-Policy;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Files whose name does not change between versions: always revalidate.
+    # The client-side routes (/viewer?…) end here too: `try_files … /index.html`
+    # below is an internal redirect to /index.html.
+    location ~ ^/(index\.html|config\.json)$ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "${OXIDEVIEWER_CSP}" always;
+    }
+
+    # Standalone guide and editor of segmentation workflows: an inline script
+    # and style, and calls to the FHIR and BioPortal servers the user enters,
+    # hence its own, relaxed policy (16-oxideviewer-csp.envsh).
+    location = /workflow-builder.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "${OXIDEVIEWER_CSP_BUILDER}" always;
+    }
+
+    # Licences of the third-party components (scripts/third-party-notices.sh), linked from the About
+    # dialog: plain UTF-8 text, revalidated as its name does not change.
+    location = /THIRD-PARTY-NOTICES.txt {
+        charset utf-8;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Workers (decode, PDF) and the media cells' and preferences' modules (unhashed names):
+    # cached for good when versioned, else revalidated.
+    location ~ ^/((decode|pdf)_worker|media_cell|preferences_ui)[^/]*$ {
+        add_header Cache-Control $decode_worker_cache always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "${OXIDEVIEWER_CSP}" always;
+    }
+
+    # Hashed assets (app wasm, js, css): cached for good.
+    location ~* \.(wasm|js|css)$ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "${OXIDEVIEWER_CSP}" always;
+    }
+
+    # Client-side routes (/viewer?…) all load the app.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

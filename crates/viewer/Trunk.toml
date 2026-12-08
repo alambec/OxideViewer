@@ -1,0 +1,35 @@
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080
+
+# Same-origin access to the dev Orthanc (avoids CORS).
+[[proxy]]
+rewrite = "/dicom-web/"
+backend = "http://localhost:8043/dicom-web/"
+
+# Rebuild on changes of the workspace crates the app is made of, not only this one.
+[watch]
+watch = [".", "../core", "../dicomweb"]
+ignore = ["dist"]
+
+# Hash of the decode worker's files in index.html, so that their URLs change
+# with their content and can be cached for good.
+# Then the path the app is served under (--public-url, e.g. /OxideViewer/ on
+# GitHub Pages), read by src/base_path.rs. Then the CSP hashes of the inline
+# scripts trunk injected, read by the nginx image for its
+# Content-Security-Policy header. One hook running the three in turn: trunk
+# starts the hooks of a stage together, and all of them rewrite index.html.
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["-c", "sh hooks/worker-version.sh && sh hooks/base-path.sh && sh hooks/csp-hashes.sh"]
+
+# Versions of the build tools trunk runs; the Dockerfile installs these
+# (WASM_OPT_VERSION) so that image builds download nothing. wasm-bindgen
+# follows Cargo.lock.
+[tools]
+wasm_opt = "version_131"

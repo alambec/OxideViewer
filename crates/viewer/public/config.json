@@ -1,0 +1,638 @@
+{
+  "dataSources": [
+    {
+      "name": "Orthanc (dev)",
+      "qidoRoot": "/dicom-web",
+      "wadoRoot": "/dicom-web",
+      "stowRoot": "/dicom-web"
+    }
+  ],
+  "institutionName": "OxideViewer",
+  "priors": true,
+  "segmentationWorkflows": [
+    {
+      "name": "Lung Cancer Screening",
+      "modalities": [
+        "CT",
+        "MR"
+      ],
+      "lungRads": {
+        "finding": "SCT-121071",
+        "solid": "RadLex-RID50151",
+        "nonSolid": "RadLex-RID50153",
+        "cyst": "ParadimLungScreening2025-107",
+        "yes": "RadLex-RID28474",
+        "partSolid": "RadLex-RID50152",
+        "benignCalcification": "ParadimLungScreening2025-101",
+        "fat": "ParadimLungScreening2025-102",
+        "juxtapleural": "ParadimLungScreening2025-104",
+        "airwaySubsegmental": "ParadimLungScreening2025-105",
+        "airwaySegmental": "ParadimLungScreening2025-113",
+        "spiculation": "ParadimLungScreening2025-114",
+        "thickWalledCyst": "ParadimLungScreening2025-108",
+        "multilocularCyst": "ParadimLungScreening2025-111",
+        "cystOpacity": "ParadimLungScreening2025-112"
+      },
+      "characteristicOptionsList": [
+        {
+          "isSegmentationLabel": true,
+          "ConceptNameCodeSequence": {
+            "value": "121071",
+            "schemeDesignator": "SCT",
+            "meaning": "Finding"
+          },
+          "choices": [
+            {
+              "value": "RID50151",
+              "schemeDesignator": "RadLex",
+              "meaning": "solid pulmonary nodule",
+              "rbgValues": [
+                120,
+                240,
+                130
+              ]
+            },
+            {
+              "value": "RID50153",
+              "schemeDesignator": "RadLex",
+              "meaning": "non-solid pulmonary nodule",
+              "rbgValues": [
+                120,
+                230,
+                230
+              ]
+            },
+            {
+              "value": "107",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "atypical cyst",
+              "rbgValues": [
+                230,
+                75,
+                50
+              ]
+            }
+          ]
+        },
+        {
+          "ConceptNameCodeSequence": {
+            "value": "309825002",
+            "schemeDesignator": "SCT",
+            "meaning": "Spatial and Relational Concept"
+          },
+          "choices": [
+            {
+              "value": "115",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "not answered"
+            },
+            {
+              "value": "RID1304",
+              "schemeDesignator": "RadLex",
+              "meaning": "apical segment of upper lobe of right lung"
+            },
+            {
+              "value": "RID1306",
+              "schemeDesignator": "RadLex",
+              "meaning": "posterior segment of upper lobe of right lung"
+            },
+            {
+              "value": "RID1308",
+              "schemeDesignator": "RadLex",
+              "meaning": "anterior segment of upper lobe of right lung"
+            },
+            {
+              "value": "RID1311",
+              "schemeDesignator": "RadLex",
+              "meaning": "lateral segment of middle lobe of right lung"
+            },
+            {
+              "value": "RID1313",
+              "schemeDesignator": "RadLex",
+              "meaning": "medial segment of middle lobe of right lung"
+            },
+            {
+              "value": "RID1316",
+              "schemeDesignator": "RadLex",
+              "meaning": "superior segment of lower lobe of right lung"
+            },
+            {
+              "value": "RID1318",
+              "schemeDesignator": "RadLex",
+              "meaning": "medial basal segment of lower lobe of right lung"
+            },
+            {
+              "value": "RID1320",
+              "schemeDesignator": "RadLex",
+              "meaning": "anterior basal segment of lower lobe of right lung"
+            },
+            {
+              "value": "RID1322",
+              "schemeDesignator": "RadLex",
+              "meaning": "lateral basal segment of lower lobe of right lung"
+            },
+            {
+              "value": "RID1324",
+              "schemeDesignator": "RadLex",
+              "meaning": "posterior basal segment of lower lobe of right lung"
+            },
+            {
+              "value": "RID1329",
+              "schemeDesignator": "RadLex",
+              "meaning": "apicoposterior segment of upper lobe of left lung"
+            },
+            {
+              "value": "RID1331",
+              "schemeDesignator": "RadLex",
+              "meaning": "anterior segment of upper lobe of left lung"
+            },
+            {
+              "value": "RID1328",
+              "schemeDesignator": "RadLex",
+              "meaning": "superior division of upper lobe of left lung"
+            },
+            {
+              "value": "RID1334",
+              "schemeDesignator": "RadLex",
+              "meaning": "inferior segment of lingula"
+            },
+            {
+              "value": "RID1339",
+              "schemeDesignator": "RadLex",
+              "meaning": "superior segment of lower lobe of left lung"
+            },
+            {
+              "value": "RID1341",
+              "schemeDesignator": "RadLex",
+              "meaning": "anteromedial basal segment of lower lobe of left lung"
+            },
+            {
+              "value": "RID1343",
+              "schemeDesignator": "RadLex",
+              "meaning": "lateral basal segment of lower lobe of left lung"
+            },
+            {
+              "value": "RID1345",
+              "schemeDesignator": "RadLex",
+              "meaning": "posterior basal segment of lower lobe of left lung"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ],
+            [
+              "SCT-121071",
+              "RadLex-RID50153"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "RID50152",
+            "schemeDesignator": "RadLex",
+            "meaning": "part-solid pulmonary nodule"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "99",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "101",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Nodule with complete, central, popcorn, or concentric ring calcifications"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "102",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Fat-containing nodule"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "104",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Juxtapleural nodule with smooth margins; and oval, lentiform, or triangular shape"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "105",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Airway nodule: Subsegmental"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "113",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Airway nodule: Segmental or more proximal"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "RadLex-RID50151"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "114",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "spiculation"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "ParadimLungScreening2025-107"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "108",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Thick-walled cyst (>=2mm - symmetric, asymmetric, or nodular)"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "ParadimLungScreening2025-107"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "109",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Thin-walled cyst (uniform wall thickness < 2 mm)"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "ParadimLungScreening2025-107"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "110",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Unilocular cyst"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "ParadimLungScreening2025-107"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "111",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Multilocular cyst"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        },
+        {
+          "dependsOn": [
+            [
+              "SCT-121071",
+              "ParadimLungScreening2025-107"
+            ]
+          ],
+          "ConceptNameCodeSequence": {
+            "value": "112",
+            "schemeDesignator": "ParadimLungScreening2025",
+            "meaning": "Cyst with opacity (nodular, ground glass, or consolidation)"
+          },
+          "choices": [
+            {
+              "value": "RID28475",
+              "schemeDesignator": "RadLex",
+              "meaning": "no"
+            },
+            {
+              "value": "RID28474",
+              "schemeDesignator": "RadLex",
+              "meaning": "yes"
+            },
+            {
+              "value": "100",
+              "schemeDesignator": "ParadimLungScreening2025",
+              "meaning": "N/A"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pathologie (test)",
+      "modalities": [
+        "SM"
+      ],
+      "characteristicOptionsList": [
+        {
+          "ConceptNameCodeSequence": {
+            "value": "REGION",
+            "schemeDesignator": "99OXIDEVIEWER",
+            "meaning": "Type de région"
+          },
+          "label": "Type de région",
+          "isSegmentationLabel": true,
+          "choices": [
+            {
+              "value": "108369006",
+              "schemeDesignator": "SCT",
+              "meaning": "Neoplasm",
+              "rbgValues": [
+                220,
+                40,
+                60
+              ]
+            },
+            {
+              "value": "STROMA",
+              "schemeDesignator": "99OXIDEVIEWER",
+              "meaning": "Stroma",
+              "rbgValues": [
+                240,
+                160,
+                40
+              ]
+            },
+            {
+              "value": "6574001",
+              "schemeDesignator": "SCT",
+              "meaning": "Necrosis",
+              "rbgValues": [
+                90,
+                60,
+                140
+              ]
+            },
+            {
+              "value": "85756007",
+              "schemeDesignator": "SCT",
+              "meaning": "Tissue",
+              "rbgValues": [
+                40,
+                170,
+                90
+              ]
+            }
+          ]
+        },
+        {
+          "ConceptNameCodeSequence": {
+            "value": "GRADE",
+            "schemeDesignator": "99OXIDEVIEWER",
+            "meaning": "Grade"
+          },
+          "label": "Grade",
+          "choices": [
+            {
+              "value": "G1",
+              "schemeDesignator": "99OXIDEVIEWER",
+              "meaning": "Grade 1"
+            },
+            {
+              "value": "G2",
+              "schemeDesignator": "99OXIDEVIEWER",
+              "meaning": "Grade 2"
+            },
+            {
+              "value": "G3",
+              "schemeDesignator": "99OXIDEVIEWER",
+              "meaning": "Grade 3"
+            }
+          ],
+          "dependsOn": [
+            [
+              "99OXIDEVIEWER-REGION",
+              "SCT-108369006"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

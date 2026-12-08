@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The launch token is in the URL until the app removes it: never send it as a referrer. -->
+    <meta name="referrer" content="no-referrer" />
+    <title>OxideViewer by Alambec</title>
+    <link data-trunk rel="css" href="style/main.css" />
+    <link data-trunk rel="icon" href="assets/favicon.svg" />
+    <!-- Path the app is served under, filled in by hooks/base-path.sh from trunk's public URL. -->
+    <meta name="oxideviewer-base" content="" />
+    <!-- CSP sources ('sha256-…') of the inline scripts trunk injects below, filled in by hooks/csp-hashes.sh;
+         read at container start by deploy/docker/16-oxideviewer-csp.envsh for the Content-Security-Policy header. -->
+    <meta name="oxideviewer-csp-script-hashes" content="" />
+    <link data-trunk rel="copy-file" href="public/config.json" />
+    <!-- Guide and no-code editor of segmentation workflows, opened in a new tab from the Workflow tab. -->
+    <link data-trunk rel="copy-file" href="public/workflow-builder.html" />
+    <!-- SNOMED CT and RadLex codes of DICOM PS3.16 for the builder's code picker (scripts/generate-dicom-codes.py). -->
+    <link data-trunk rel="copy-file" href="public/dicom-codes.json" />
+    <!-- Licences and copyright notices of the crates linked into the app (scripts/third-party-notices.sh),
+         linked from the About dialog. -->
+    <link data-trunk rel="copy-file" href="../../THIRD-PARTY-NOTICES.txt" />
+    <link data-trunk rel="rust" data-bin="oxideviewer-viewer" />
+    <!-- Frame decoding off the main thread (src/bin/decode_worker.rs). -->
+    <!-- Hash of the worker's files, filled in by hooks/worker-version.sh. -->
+    <meta name="decode-worker-version" content="" />
+    <link data-trunk rel="rust" data-bin="decode_worker" data-type="worker" />
+    <!-- Pages of PDF documents (modality DOC) drawn off the main thread (src/bin/pdf_worker.rs),
+         started the first time a PDF opens; hash of its files filled in by hooks/worker-version.sh. -->
+    <meta name="pdf-worker-version" content="" />
+    <link data-trunk rel="rust" data-bin="pdf_worker" data-type="worker" />
+    <!-- The cells of waveforms (ECG, stacked channels, audio) and videos (src/bin/media_cell.rs), a
+         module of the page loaded once a study holds one (src/media_host.rs); built as a worker for its
+         unhashed glue, hash of its files filled in by hooks/worker-version.sh. -->
+    <meta name="media-cell-version" content="" />
+    <link data-trunk rel="rust" data-bin="media_cell" data-type="worker" />
+    <!-- The preferences' tabs of the settings and the content of the shortcuts' popup
+         (src/bin/preferences_ui.rs), a module of the page loaded the first time one opens
+         (src/preferences_host.rs); built as a worker for its unhashed glue, hash of its files filled
+         in by hooks/worker-version.sh. -->
+    <meta name="preferences-ui-version" content="" />
+    <link data-trunk rel="rust" data-bin="preferences_ui" data-type="worker" />
+  </head>
+  <body>
+    <!-- Shown while the app's wasm is fetched and compiled (long on a tablet, over Wi-Fi), before
+         any script runs; main.rs takes it away once the app is mounted. Styles in style/main.css. -->
+    <div id="boot-splash" role="status" aria-label="OxideViewer">
+      <svg class="boot-logo" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <mask id="boot-crosshair">
+            <rect width="64" height="64" fill="#fff" />
+            <path d="M17.5 24.3L27.6 28.3M36.4 31.7L46.5 35.7M46.5 24.3L36.4 28.3M27.6 31.7L17.5 35.7"
+                  stroke="#000" stroke-width="2.4" />
+          </mask>
+        </defs>
+        <!-- The scanner's gantry turns, the slices go through it. -->
+        <g class="boot-gantry" fill="none" stroke="#e1e1e1" stroke-width="3.2" stroke-linecap="round">
+          <path d="M9.1 22A25 25 0 0 1 54.9 22" />
+          <path d="M12 47A25 25 0 0 0 52 47" />
+        </g>
+        <path class="boot-next" d="M4 38L8 38L32 47L56 38L60 38L32 50.6Z" fill="#e1e1e1" />
+        <g class="boot-slice">
+          <path d="M4 30L32 19L60 30L32 41Z" fill="#d4622a" mask="url(#boot-crosshair)" />
+        </g>
+      </svg>
+      <div class="boot-wordmark">OxideViewer</div>
+    </div>
+  </body>
+</html>

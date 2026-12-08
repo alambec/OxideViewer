@@ -1,0 +1,11 @@
+{
+  "dataSources": [
+    {
+      "name": "Imaging Data Commons (NCI)",
+      "qidoRoot": "https://proxy.imaging.datacommons.cancer.gov/current/viewer-only-no-downloads-see-tinyurl-dot-com-slash-3j3d9jyp/dicomWeb",
+      "wadoRoot": "https://proxy.imaging.datacommons.cancer.gov/current/viewer-only-no-downloads-see-tinyurl-dot-com-slash-3j3d9jyp/dicomWeb"
+    }
+  ],
+  "institutionName": "OxideViewer (démo)",
+  "allowDownload": true
+}

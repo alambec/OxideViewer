@@ -1,0 +1,77 @@
+# cargo-deny configuration: `cargo deny check licenses advisories bans sources` (run by scripts/check.sh,
+# hence by the CI, and every week by .github/workflows/audit.yml for advisories published since).
+#
+# Advisories: a RustSec vulnerability or unsoundness advisory on any crate of Cargo.lock, a yanked
+# version, or an unmaintained crate the workspace depends on directly fails the check. Fix it by updating the crate (`cargo update -p <crate>`); only when no
+# fixed version exists and the flaw cannot be reached here, list its ID in `ignore` with the reason.
+#
+# Licences:
+# OxideViewer is dual-licensed (AGPL-3.0-only OR a commercial license), so no dependency may impose a
+# licence that would rule out the commercial option or restrict its use: GPL, LGPL and AGPL of any
+# version, SSPL, Business Source License (BUSL), PolyForm, and anything else not listed below.
+# This is an allow list: a licence missing from it fails the check. In an `OR` expression one allowed
+# alternative is enough (e.g. `MIT OR Apache-2.0 OR LGPL-2.1-or-later` is taken under MIT); in an
+# `AND` expression every term must be allowed.
+#
+# Before adding a licence here, make sure it is permissive and compatible with both licences of the
+# project; never add a copyleft or source-available one. Add it to `accepted` of about.toml too
+# (THIRD-PARTY-NOTICES.txt).
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained: direct dependencies only (cargo-deny's default). Transitive ones without a successor
+# would fail every pipeline with nothing to do here: on 2026-11-23, `encoding` and `chrono` (dicom-rs)
+# and `paste` (Leptos), none with a known vulnerability (set `unmaintained = "all"` to list
+# them).
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[bans]
+# Several versions of one crate are common in the dependency tree and no security issue: not reported.
+multiple-versions = "allow"
+wildcards = "deny"
+# The workspace's own `path` dependencies carry no version.
+allow-wildcard-paths = true
+
+[sources]
+# crates.io only: a dependency from another registry or a git repository fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[licenses]
+confidence-threshold = 0.93
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # Boost Software License (xxhash-rust), permissive; not the Business Source License (BUSL-1.1).
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Permissive licences kept in the list for future dependencies even when none uses them yet.
+unused-allowed-license = "allow"
+
+# The workspace's own crates carry the project's licence.
+[[licenses.exceptions]]
+crate = "oxideviewer-core"
+allow = ["AGPL-3.0-only", "LicenseRef-OxideViewer-Commercial"]
+
+[[licenses.exceptions]]
+crate = "oxideviewer-dicomweb"
+allow = ["AGPL-3.0-only", "LicenseRef-OxideViewer-Commercial"]
+
+[[licenses.exceptions]]
+crate = "oxideviewer-viewer"
+allow = ["AGPL-3.0-only", "LicenseRef-OxideViewer-Commercial"]

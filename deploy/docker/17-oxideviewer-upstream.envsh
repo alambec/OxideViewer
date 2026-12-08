@@ -1,0 +1,18 @@
+#!/bin/sh
+# Sourced by the nginx entrypoint before the templates are rendered: how nginx checks the certificate
+# of a HTTPS PACS (OXIDEVIEWER_DICOMWEB_UPSTREAM), as OXIDEVIEWER_PROXY_SSL_VERIFY.
+#
+# OXIDEVIEWER_DICOMWEB_VERIFY_TLS: true/1/yes/on or false/0/no/off (default: a PACS often has a
+#   self-signed certificate). On, the certificate must be signed by an authority of
+#   /etc/ssl/certs/ca-certificates.crt (mount a bundle there for an internal one) and name the host of
+#   the URL; otherwise nginx answers 502. Any other value stops the container, a typo must not
+#   turn the verification off.
+case "${OXIDEVIEWER_DICOMWEB_VERIFY_TLS:-}" in
+    true | TRUE | True | 1 | yes | YES | on | ON) OXIDEVIEWER_PROXY_SSL_VERIFY=on ;;
+    "" | false | FALSE | False | 0 | no | NO | off | OFF) OXIDEVIEWER_PROXY_SSL_VERIFY=off ;;
+    *)
+        echo "oxideviewer: OXIDEVIEWER_DICOMWEB_VERIFY_TLS must be true or false" >&2
+        exit 1
+        ;;
+esac
+export OXIDEVIEWER_PROXY_SSL_VERIFY

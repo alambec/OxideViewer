@@ -1,0 +1,53 @@
+#!/bin/sh
+# Sourced by the nginx entrypoint before the templates are rendered: the
+# Content-Security-Policy header of the app (${OXIDEVIEWER_CSP} in
+# deploy/nginx/default.conf.template) and of the standalone
+# /workflow-builder.html (${OXIDEVIEWER_CSP_BUILDER}, derived here, not a
+# setting: the page runs its own inline script and calls the FHIR and
+# BioPortal servers the user configures).
+#
+# OXIDEVIEWER_CSP unset or empty: the default policy below. Its script-src
+#   allows the app's own scripts, WebAssembly ('wasm-unsafe-eval') and the
+#   inline <script> trunk puts in index.html, by hash: the 'sha256-…' sources
+#   of <meta name="oxideviewer-csp-script-hashes"> in the served index.html,
+#   written at build time by crates/viewer/hooks/csp-hashes.sh. Its
+#   connect-src is OXIDEVIEWER_CSP_CONNECT_SRC, by default 'self' https: http:
+#   (any server: the DICOMweb roots, portals and OpenID provider are only
+#   known at run time). In production, list the origins the browser must
+#   reach instead — the portals (iss, launch endpoint), the DICOMweb servers
+#   they hand out and the OpenID provider — e.g.
+#   OXIDEVIEWER_CSP_CONNECT_SRC="'self' https://portal.example https://pacs.example https://login.microsoftonline.com"
+#   ('self' covers config.json and the /dicom-web/ relay).
+# OXIDEVIEWER_CSP=off: no Content-Security-Policy header at all, on
+#   /workflow-builder.html either (nginx sends no header whose value is empty).
+# OXIDEVIEWER_CSP=<policy>: sent verbatim on the app's responses — no hash is
+#   added, so the policy must allow the inline start-up script itself
+#   ('unsafe-inline', or the hashes of the <meta> above); /workflow-builder.html
+#   keeps its own policy. No double quote, backslash, dollar sign or line
+#   break: the value is written into the nginx configuration.
+html=/usr/share/nginx/html
+OXIDEVIEWER_CSP_BUILDER="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+case "${OXIDEVIEWER_CSP:-}" in
+    off)
+        OXIDEVIEWER_CSP=
+        OXIDEVIEWER_CSP_BUILDER=
+        ;;
+    "")
+        hashes=$(sed -n 's/.*<meta name="oxideviewer-csp-script-hashes" content="\([^"]*\)".*/\1/p' \
+            "$html/index.html" 2>/dev/null | head -n 1)
+        if [ -z "$hashes" ]; then
+            echo "oxideviewer: no <meta name=\"oxideviewer-csp-script-hashes\"> in $html/index.html (crates/viewer/hooks/csp-hashes.sh): the Content-Security-Policy will block the inline script that starts the app" >&2
+        fi
+        OXIDEVIEWER_CSP="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${hashes:+ $hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ${OXIDEVIEWER_CSP_CONNECT_SRC:-'self' https: http:}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        ;;
+esac
+oxideviewer_csp_newline=$(printf '\nx')
+oxideviewer_csp_newline=${oxideviewer_csp_newline%x}
+case "$OXIDEVIEWER_CSP${OXIDEVIEWER_CSP_CONNECT_SRC:-}" in
+    *\"* | *\\* | *\$* | *"$oxideviewer_csp_newline"*)
+        echo "oxideviewer: OXIDEVIEWER_CSP and OXIDEVIEWER_CSP_CONNECT_SRC must not contain a double quote, a backslash, a dollar sign or a line break" >&2
+        exit 1
+        ;;
+esac
+unset oxideviewer_csp_newline hashes
+export OXIDEVIEWER_CSP OXIDEVIEWER_CSP_BUILDER

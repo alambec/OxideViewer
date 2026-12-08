@@ -1,0 +1,76 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "AGPL-3.0-only OR LicenseRef-OxideViewer-Commercial"
+# Not published on crates.io; also how cargo-about (about.toml) leaves them out of THIRD-PARTY-NOTICES.txt.
+publish = false
+
+[workspace.dependencies]
+oxideviewer-core = { path = "crates/core" }
+oxideviewer-dicomweb = { path = "crates/dicomweb" }
+# MPEG-2 video decoder vendored from ArtCraft (MIT OR Apache-2.0, crates/mpeg2/README.md).
+oxideviewer-mpeg2 = { path = "crates/mpeg2" }
+dicom-core = "0.10"
+dicom-object = "0.10"
+dicom-dictionary-std = "0.10"
+dicom-encoding = "0.10"
+dicom-parser = "0.10"
+# default-features off: the default `rayon`/`simd` features do not build for
+# wasm32 (as dicom-object itself depends on it).
+dicom-transfer-syntax-registry = { version = "0.10", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+i_overlay = "9.1"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4", "js"] }
+thiserror = "2"
+# `stream`: bodies read chunk by chunk, so a size cap holds without trusting
+# Content-Length (oxideviewer-dicomweb `read_body`).
+reqwest = { version = "0.13", features = ["stream"] }
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = "0.8"
+console_error_panic_hook = "0.1"
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+send_wrapper = "0.6"
+futures = "0.3"
+web-sys = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+sha2 = { version = "0.10", default-features = false }
+jpeg-decoder = { version = "0.3.2", default-features = false }
+hayro-jpeg2000 = { version = "0.4.1", default-features = false, features = ["std", "simd"] }
+# JPEG-LS (BF-02): no dependency, forbid(unsafe_code); pinned.
+codecsls = "=0.1.0"
+# 12-bit JPEG DCT (BF-02, SOF1 at P = 12 only): bit for bit the IJG integer IDCT;
+# no rayon nor arithmetic coding; pinned.
+oxiarc-jpeg = { version = "=0.4.2", default-features = false }
+# HTJ2K (BF-02, .201/.202/.203 and any Part 15 codestream): safe Rust port of
+# OpenJPH 0.33.0, BSD-2-Clause; without `simd`, no dependency; no threads;
+# pinned.
+htj2k = { version = "=0.1.1", default-features = false }
+# PDF rasterizer (encapsulated PDF documents, modality DOC), pure Rust like
+# its JPEG 2000 decoder; default features embed the standard 14 fonts and
+# the predefined CMaps.
+hayro = "0.9"
+
+# Release in one codegen unit: what users download and feel wins over build
+# time. The app's module is 10 % smaller (12.6 → 11.4 MB raw, 2.82 → 2.64 MB
+# brotli), the workers 3–5 %, decoding as fast or faster, and a codec's speed
+# no longer depends on how rustc splits a crate (with 16 units, a codec
+# untouched by a change could move by ±10 %). `trunk build --release` takes
+# 120 → 205 s. Fat LTO and wasm-opt -O3 were measured too and kept out: no
+# faster decoding, a larger module.
+[profile.release]
+codegen-units = 1
+
+# The MPEG-2 decoder optimised in dev and test builds too (overflow checks
+# kept, as in every dev build): its mutation tests decode thousands of
+# frames, and a debug worker would play SD video slowly.
+[profile.dev.package.oxideviewer-mpeg2]
+opt-level = 2

@@ -1,0 +1,12 @@
+target
+# Cargo outputs anywhere, and local tool files (an agent worktree holds a whole checkout and its target/).
+**/target
+.claude
+.git
+.idea
+.superpowers
+crates/viewer/dist
+e2e/node_modules
+e2e/test-results
+e2e/playwright-report
+config.json
