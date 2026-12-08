@@ -53,17 +53,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # Until a tag has published :latest (docker.yml), the registry answers MANIFEST_UNKNOWN: only a
-      # notice then. Any other error, and any vulnerability found, fails the job.
+      # Each platform of the image (TRIVY_PLATFORM picks it in the manifest list). Until a tag has
+      # published :latest (docker.yml), the registry answers MANIFEST_UNKNOWN: only a notice then; an
+      # image published before arm64 was added has no arm64 entry: a notice too. Any other error, and
+      # any vulnerability found, fails the job.
       - run: |
           set +e
-          scripts/scan-image.sh "$IMAGE" 2>&1 | tee "$RUNNER_TEMP/scan.log"
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ] && grep -q MANIFEST_UNKNOWN "$RUNNER_TEMP/scan.log"; then
-            echo "::notice::$IMAGE is not published yet (push a tag): nothing to scan"
-            exit 0
-          fi
-          exit "$status"
+          failed=0
+          for platform in linux/amd64 linux/arm64; do
+            echo "::group::$IMAGE ($platform)"
+            TRIVY_PLATFORM=$platform scripts/scan-image.sh "$IMAGE" 2>&1 | tee "$RUNNER_TEMP/scan.log"
+            status=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ] && grep -q MANIFEST_UNKNOWN "$RUNNER_TEMP/scan.log"; then
+              echo "::notice::$IMAGE is not published yet (push a tag): nothing to scan"
+              exit 0
+            fi
+            if [ "$status" -ne 0 ] && grep -q "no child with platform $platform in index" "$RUNNER_TEMP/scan.log"; then
+              echo "::notice::$IMAGE has no $platform image yet (push a tag)"
+              continue
+            fi
+            [ "$status" -eq 0 ] || failed=1
+          done
+          exit "$failed"
         env:
           IMAGE: ghcr.io/alambec/oxideviewer:latest
           TRIVY_USERNAME: ${{ github.actor }}

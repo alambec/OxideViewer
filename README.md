@@ -166,7 +166,7 @@ A web DICOM viewer written in Rust and compiled to WebAssembly. It covers the ma
 
 ## Try it with Docker
 
-The application is published as the public image [`ghcr.io/alambec/oxideviewer`](https://github.com/alambec/OxideViewer/pkgs/container/oxideviewer) (one tag per release, plus `latest`; linux/amd64, add `--platform linux/amd64` on an ARM machine): nginx serving the release build and proxying `/dicom-web/` to a DICOMweb server, so the browser only talks to the application (no CORS to set up on the PACS).
+The application is published as the public image [`ghcr.io/alambec/oxideviewer`](https://github.com/alambec/OxideViewer/pkgs/container/oxideviewer) (one tag per release, plus `latest`; linux/amd64 and linux/arm64): nginx serving the release build and proxying `/dicom-web/` to a DICOMweb server, so the browser only talks to the application (no CORS to set up on the PACS).
 
 **On public data**, the read-only DICOMweb proxy of the NCI Imaging Data Commons (nothing to install, stores fail there):
 

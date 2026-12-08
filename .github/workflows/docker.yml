@@ -29,6 +29,12 @@ jobs:
       # `git ls-remote --tags https://github.com/<owner>/<repo> <tag>` (the SHA itself when the tag is not annotated).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # The arm64 image's own steps (`apk` in the `viewer` stage) run under QEMU; the web app is built
+      # once, natively (`--platform=$BUILDPLATFORM` in the Dockerfile), and copied into both images.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -48,11 +54,12 @@ jobs:
           tags: type=ref,event=tag
           labels: org.opencontainers.image.licenses=AGPL-3.0-only OR LicenseRef-OxideViewer-Commercial
 
-      # linux/amd64 only: the arm64 Rust/wasm build under QEMU would take hours.
-      # Built first into the runner's Docker, without pushing, to be scanned. The
-      # layers are cached in the GitHub Actions cache (toolchain, build tools,
-      # dependencies) for the next tag, even when the scan fails.
-      - name: Build
+      # linux/amd64 and linux/arm64 (Apple silicon, Graviton…). Each platform is built first into the
+      # runner's Docker, without pushing, to be scanned (the docker exporter of `load` takes one platform
+      # at a time); the arm64 build takes the web app from the amd64 one. The layers are cached in the
+      # GitHub Actions cache (toolchain, build tools, dependencies) for the next tag, even when the scan
+      # fails.
+      - name: Build (amd64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -63,7 +70,7 @@ jobs:
           # The docker exporter of `load` takes no attestation: they come with the push below.
           sbom: false
           provenance: false
-          tags: oxideviewer-viewer:scan
+          tags: oxideviewer-viewer:scan-amd64
           labels: ${{ steps.meta.outputs.labels }}
           # Version of the settings dialog (the .git is not in the build
           # context), revision and date of the Dockerfile's OCI labels.
@@ -74,12 +81,35 @@ jobs:
           cache-from: type=gha,scope=viewer
           cache-to: type=gha,scope=viewer,mode=max
 
-      # Known HIGH/CRITICAL vulnerabilities with a fixed version (scripts/scan-image.sh): nothing is
-      # pushed while one remains. Rebuilding (a new tag, or re-running the job once the fix is out) is
-      # usually enough, the Dockerfile's `apk upgrade` taking the fixed packages. Also run every Monday
-      # on :latest by audit.yml.
+      - name: Build (arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: viewer
+          platforms: linux/arm64
+          load: true
+          push: false
+          sbom: false
+          provenance: false
+          tags: oxideviewer-viewer:scan-arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            OXIDEVIEWER_VERSION=${{ github.ref_name }}
+            OXIDEVIEWER_REVISION=${{ github.sha }}
+            OXIDEVIEWER_CREATED=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+          cache-from: |
+            type=gha,scope=viewer
+            type=gha,scope=viewer-arm64
+          cache-to: type=gha,scope=viewer-arm64,mode=max
+
+      # Known HIGH/CRITICAL vulnerabilities with a fixed version (scripts/scan-image.sh), on each
+      # platform's packages: nothing is pushed while one remains. Rebuilding (a new tag, or re-running the
+      # job once the fix is out) is usually enough, the Dockerfile's `apk upgrade` taking the fixed
+      # packages. Also run every Monday on :latest by audit.yml.
       - name: Vulnerability scan
-        run: scripts/scan-image.sh oxideviewer-viewer:scan
+        run: |
+          scripts/scan-image.sh oxideviewer-viewer:scan-amd64
+          scripts/scan-image.sh oxideviewer-viewer:scan-arm64
 
       # The same build again, every layer from the builder's cache: the scanned image, pushed with
       # its tags and attestations.
@@ -87,7 +117,7 @@ jobs:
         with:
           context: .
           target: viewer
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           # SBOM (SPDX, every package of the image) and provenance attestations pushed with the image:
           # `docker buildx imagetools inspect ghcr.io/alambec/oxideviewer:<tag> --format '{{ json .SBOM }}'`.
@@ -99,4 +129,6 @@ jobs:
             OXIDEVIEWER_VERSION=${{ github.ref_name }}
             OXIDEVIEWER_REVISION=${{ github.sha }}
             OXIDEVIEWER_CREATED=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
-          cache-from: type=gha,scope=viewer
+          cache-from: |
+            type=gha,scope=viewer
+            type=gha,scope=viewer-arm64

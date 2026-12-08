@@ -1,8 +1,14 @@
 # syntax=docker/dockerfile:1
 # Builds the web app (trunk, release) and produces the `viewer` image (nginx).
+#
+# The web app (wasm, JS, HTML) is the same on every platform: it is built once,
+# natively, on the platform of the build (`--platform=$BUILDPLATFORM`), and only
+# copied into each target's nginx. A multi-platform build
+# (`--platform linux/amd64,linux/arm64`) hence never compiles Rust under QEMU
+# for the `viewer` image, only runs its few `apk` steps there.
 
-FROM rust:1.99-slim-bookworm AS builder
-ARG TARGETARCH
+FROM --platform=$BUILDPLATFORM rust:1.99-slim-bookworm AS web
+ARG BUILDARCH
 ARG TRUNK_VERSION=0.22.1
 # Must match `[tools] wasm_opt` of crates/viewer/Trunk.toml.
 ARG WASM_OPT_VERSION=version_131
@@ -32,7 +38,7 @@ RUN rustup target add wasm32-unknown-unknown
 # checked (`get <url> <sha256> <file>`) before anything is extracted.
 COPY Cargo.lock /tmp/Cargo.lock
 RUN set -eu; \
-    case "$TARGETARCH" in \
+    case "$BUILDARCH" in \
         arm64) arch=aarch64; trunk_sha=$TRUNK_SHA256_AARCH64; wasm_opt_sha=$WASM_OPT_SHA256_AARCH64; bindgen_sha=$WASM_BINDGEN_SHA256_AARCH64 ;; \
         *) arch=x86_64; trunk_sha=$TRUNK_SHA256_X86_64; wasm_opt_sha=$WASM_OPT_SHA256_X86_64; bindgen_sha=$WASM_BINDGEN_SHA256_X86_64 ;; \
     esac; \
@@ -63,7 +69,7 @@ ARG OXIDEVIEWER_VERSION=
 ENV OXIDEVIEWER_VERSION=${OXIDEVIEWER_VERSION}
 # Cargo caches speed up rebuilds; the results are copied out of the cached target dir.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,id=oxideviewer-web-target,target=/src/target \
     cd crates/viewer && trunk build --release --offline \
     && mkdir -p /out && cp -r /src/crates/viewer/dist /out/dist
 # Compressed once here at the best level, served by nginx's gzip_static. Not
@@ -87,9 +93,9 @@ COPY --chmod=755 deploy/docker/15-oxideviewer-resolver.envsh /docker-entrypoint.
 COPY --chmod=755 deploy/docker/16-oxideviewer-csp.envsh /docker-entrypoint.d/16-oxideviewer-csp.envsh
 COPY --chmod=755 deploy/docker/17-oxideviewer-upstream.envsh /docker-entrypoint.d/17-oxideviewer-upstream.envsh
 COPY --chmod=755 deploy/docker/40-oxideviewer-config.sh /docker-entrypoint.d/40-oxideviewer-config.sh
-COPY --from=builder --chown=101:0 /out/dist /usr/share/nginx/html
+COPY --from=web --chown=101:0 /out/dist /usr/share/nginx/html
 # Base of the config.json written at start-up (crates/viewer/public/config.json).
-COPY --from=builder /out/dist/config.json /etc/oxideviewer/config.json
+COPY --from=web /out/dist/config.json /etc/oxideviewer/config.json
 # Licence notices of the image (/usr/share/doc/oxideviewer): OxideViewer's licences here, the base
 # image's packages, their copyleft licence texts and the written offer of their source written by
 # image-notices.sh below, after the last `apk add` so that it lists the image's own packages.
