@@ -110,6 +110,26 @@ pub fn frame_planes(meta: &InstanceMeta) -> Vec<Option<ImagePlane>> {
         .collect()
 }
 
+/// Whether the metadata of `meta`, an RT Dose instance with pixels, leave
+/// out what places its frames: Number of Frames, or for several frames a
+/// Frame Increment Pointer to Grid Frame Offset Vector and as many offsets
+/// as frames. Series metadata built from a server's stored main tags lose
+/// long values (Orthanc keeps none over 256 bytes: a Grid Frame Offset
+/// Vector of 40 frames or more comes back empty) while the instance's own
+/// metadata, read from its file, hold them: those are to be asked instead.
+pub fn lacks_frame_offsets(meta: &InstanceMeta) -> bool {
+    if !crate::rtdose::is_rtdose(meta) || meta.pixel.is_none() {
+        return false;
+    }
+    if meta.raw.u32(tags::NUMBER_OF_FRAMES).is_none() {
+        return true;
+    }
+    let count = meta.pixel.as_ref().map_or(1, |p| p.number_of_frames) as usize;
+    count >= 2
+        && (!increments_by_grid_offsets(meta)
+            || meta.raw.f64s(tags::GRID_FRAME_OFFSET_VECTOR).len() != count)
+}
+
 /// Whether Frame Increment Pointer (0028,0009) is Grid Frame Offset Vector
 /// (`3004000C` in DICOM JSON, `(3004,000C)` from other writers).
 fn increments_by_grid_offsets(meta: &InstanceMeta) -> bool {
@@ -433,6 +453,50 @@ mod tests {
         assert_eq!(zs(&s), vec![10.0, 13.0]);
         s.instances[0].plane = None;
         assert_eq!(s.plane(1), None);
+    }
+
+    /// `meta` as an RT Dose instance, its metadata changed by `edit`.
+    fn rtdose(meta: InstanceMeta, edit: impl FnOnce(&mut serde_json::Value)) -> InstanceMeta {
+        let mut v: serde_json::Value = serde_json::from_str(&meta.raw.to_json_string()).unwrap();
+        v["00080060"] = json!({"vr": "CS", "Value": ["RTDOSE"]});
+        edit(&mut v);
+        InstanceMeta::from_json(&DicomJson::from_value(v).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_dose_without_its_offsets_asks_for_its_own_metadata() {
+        let dose = || grid(AXIAL, [0.0, 0.0, 4.0], &[0.0, 3.0, 6.0], Some("3004000C"));
+        // Complete: nothing to ask.
+        assert!(!lacks_frame_offsets(&rtdose(dose(), |_| {})));
+        // Orthanc's series metadata: the vector empty (« {"vr": "DS"} ») or left out.
+        assert!(lacks_frame_offsets(&rtdose(dose(), |v| {
+            v["3004000C"] = json!({"vr": "DS"});
+        })));
+        assert!(lacks_frame_offsets(&rtdose(dose(), |v| {
+            v.as_object_mut().unwrap().remove("3004000C");
+        })));
+        // Fewer offsets than frames, no pointer, no frame count.
+        assert!(lacks_frame_offsets(&rtdose(dose(), |v| {
+            v["3004000C"] = json!({"vr": "DS", "Value": [0.0, 3.0]});
+        })));
+        assert!(lacks_frame_offsets(&rtdose(dose(), |v| {
+            v.as_object_mut().unwrap().remove("00280009");
+        })));
+        assert!(lacks_frame_offsets(&rtdose(dose(), |v| {
+            v.as_object_mut().unwrap().remove("00280008");
+        })));
+        // The pointer as PARADIM's Orthanc writes it is understood.
+        assert!(!lacks_frame_offsets(&rtdose(dose(), |v| {
+            v["00280009"] = json!({"vr": "AT", "Value": ["3004,000c"]});
+        })));
+        // A single-frame dose needs no offsets; other instances are never asked.
+        let single = grid(AXIAL, [0.0, 0.0, 4.0], &[0.0], None);
+        assert!(!lacks_frame_offsets(&rtdose(single, |v| {
+            v.as_object_mut().unwrap().remove("3004000C");
+        })));
+        let mut ct = dose();
+        ct.raw = DicomJson::from_value(json!({})).unwrap();
+        assert!(!lacks_frame_offsets(&ct));
     }
 
     fn with_image_type(mut meta: InstanceMeta, image_type: &[&str]) -> InstanceMeta {

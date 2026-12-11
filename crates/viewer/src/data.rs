@@ -21,7 +21,7 @@ use oxideviewer_core::mpr::{
     stack_slab_frames,
 };
 use oxideviewer_core::seg::{Labelmap, VoxelChange};
-use oxideviewer_core::stack::ImageStack;
+use oxideviewer_core::stack::{ImageStack, lacks_frame_offsets};
 use oxideviewer_core::study::InstanceMeta;
 use oxideviewer_core::study::Photometric;
 use oxideviewer_core::study::PixelModule;
@@ -242,11 +242,13 @@ pub async fn series_stack(
                 let (client, study_uid, series_uid) =
                     (client.clone(), key.0.clone(), key.1.clone());
                 async move {
-                    let instances = client
+                    let mut instances = client
                         .series_metadata(&study_uid, &series_uid)
                         .await
                         .map_err(|e| e.to_string())?;
                     network::detect_protocol(&client.config().wado_root);
+                    complete_frame_offsets(&client, &study_uid, &series_uid, &mut instances).await;
+                    complete_pet_private(&client, &mut instances).await;
                     Ok(Arc::new(ImageStack::from_series(instances)))
                 }
                 .boxed_local()
@@ -259,6 +261,104 @@ pub async fn series_stack(
         STACKS.with_borrow_mut(|stacks| stacks.remove(&key));
     }
     result
+}
+
+/// Fetches the private elements a PET's SUV is read from (Philips' SUV and
+/// activity concentration factors, GE's scan time) that the metadata give
+/// only by reference: a server that does not know their VR (Orthanc, on an
+/// Implicit VR file) sends them as `UN` with a `BulkDataURI`, and without
+/// them a Philips `CNTS` series has no SUV. Fetched once, from the first
+/// instance, and put into every instance that references them (the series
+/// is read with one factor, `PetInfo::from_instances`); a fetch that fails
+/// leaves them out, said in the console.
+async fn complete_pet_private(client: &DicomWebClient, instances: &mut [InstanceMeta]) {
+    let Some(first) = instances.first() else {
+        return;
+    };
+    if !oxideviewer_core::pet::is_pet(first) {
+        return;
+    }
+    let wanted = oxideviewer_core::pet::private_bulk_elements(&first.raw);
+    if wanted.is_empty() {
+        return;
+    }
+    let fetched = futures::future::join_all(
+        wanted
+            .iter()
+            .map(|(_, _, uri)| client.retrieve_bulk_data(uri)),
+    )
+    .await;
+    for ((tag, vr, _), result) in wanted.into_iter().zip(fetched) {
+        let bytes = match result {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                web_sys::console::warn_1(
+                    &format!("PET private element {tag}: bulk data unavailable: {e}").into(),
+                );
+                continue;
+            }
+        };
+        for instance in instances.iter_mut() {
+            if instance.raw.bulk_data_uri(tag).is_some()
+                && !oxideviewer_core::pet::set_private_text(&mut instance.raw, tag, vr, &bytes)
+            {
+                web_sys::console::warn_1(
+                    &format!("PET private element {tag}: its bulk data are not text").into(),
+                );
+                break;
+            }
+        }
+    }
+}
+
+/// Replaces the RT Dose instances whose series metadata leave out the
+/// placement of their frames (`lacks_frame_offsets`: Orthanc drops a Grid
+/// Frame Offset Vector over 256 bytes from series metadata built from its
+/// stored tags) by their own metadata, which the server reads from the file.
+/// An instance whose metadata cannot be had stays as it was: its frames then
+/// share one plane and the dose says it makes no volume.
+async fn complete_frame_offsets(
+    client: &DicomWebClient,
+    study_uid: &str,
+    series_uid: &str,
+    instances: &mut [InstanceMeta],
+) {
+    let wanted: Vec<usize> = (0..instances.len())
+        .filter(|&i| lacks_frame_offsets(&instances[i]))
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let fetched =
+        futures::future::join_all(wanted.iter().map(|&i| {
+            client.instance_metadata(study_uid, series_uid, &instances[i].sop_instance_uid)
+        }))
+        .await;
+    for (i, result) in wanted.into_iter().zip(fetched) {
+        match result {
+            // Only the same instance, now complete, takes the place of the first.
+            Ok(own)
+                if own.sop_instance_uid == instances[i].sop_instance_uid
+                    && !lacks_frame_offsets(&own) =>
+            {
+                instances[i] = own;
+            }
+            Ok(_) => web_sys::console::warn_1(
+                &format!(
+                    "RT Dose {}: the instance metadata do not place its frames either",
+                    instances[i].sop_instance_uid
+                )
+                .into(),
+            ),
+            Err(e) => web_sys::console::warn_1(
+                &format!(
+                    "RT Dose {}: instance metadata unavailable: {e}",
+                    instances[i].sop_instance_uid
+                )
+                .into(),
+            ),
+        }
+    }
 }
 
 /// Whether `stack` is that of a video series: no frame, videos (BF-13,

@@ -31,7 +31,11 @@ pub use encode::{
     encode_seg_layers,
 };
 pub use history::{EditParts, History, MultiSliceEdit, VoxelChange};
-pub use interpolate::{interpolate_segment, interpolated_slices, interpolation_gaps};
+pub use interpolate::{
+    InterpolationAxis, choose_axis, gaps_along, interpolate_along, interpolate_segment,
+    interpolated_planes, interpolated_slices, interpolation_gaps, occupied_planes,
+    slices_changed_by,
+};
 pub use model::{
     AlgorithmType, Code, FULL_FRACTION, FractionalType, HALF_FRACTION, Labelmap, SegLayer,
     SegLayerRef, Segment, SegmentationType, Tracking, next_stamp,

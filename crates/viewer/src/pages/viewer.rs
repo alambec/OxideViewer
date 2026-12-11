@@ -15,7 +15,7 @@ use web_sys::DragEvent;
 
 use crate::annotations::{Annotation, AnnotationStore};
 use crate::components::activity_indicator::ActivityIndicator;
-use crate::components::icons::panel_toggle_icon;
+use crate::components::icons::{chevron_icon, panel_toggle_icon};
 use crate::components::key_images_section::KeyImagesSection;
 use crate::components::layout::{LAYOUT_PRESETS, Layout, MAX_CELLS};
 use crate::components::measurements_panel::MeasurementsPanel;
@@ -101,9 +101,10 @@ use crate::components::zone_panel::ZonePanel;
 use crate::config::ReportSettings;
 use crate::documents::{DocDocuments, DocViewState, is_doc_series};
 use crate::dose::{
-    DoseDisplay, DoseMode, DoseOpening, DoseOverlay, DosePlans, DoseVolumes, build_dose,
-    dose_infos, dose_key, doses_for, fit_to_type, instance_is_error, instance_label,
-    is_dose_series, keeps_dose, open_dose, resolved_reference, toggle_style, unreadable_dose,
+    DoseDisplay, DoseMode, DoseOpening, DoseOverlay, DosePlans, DoseVolumes, automatic_unit,
+    build_dose, dose_infos, dose_key, doses_for, fit_to_type, fit_unit, instance_is_error,
+    instance_label, is_dose_series, keeps_dose, open_dose, resolved_reference, toggle_style,
+    unreadable_dose,
 };
 use crate::drafts::{
     self, BannerState, DRAFT_DEBOUNCE_MS, DRAFT_STEP_MS, DraftPayload, DraftSummary, LayerDraft,
@@ -1143,16 +1144,20 @@ async fn key_sources(
     for doc in &write.documents {
         let mut source = None;
         for k in doc.images.iter().filter(|k| k.study_uid == doc.study_uid) {
-            let stack = match loaded(&k.series_uid) {
+            // An image made for a key image (not stored yet): its source series' patient
+            // and study.
+            let made = k.derived.as_ref().map(|d| d.source_series.as_str());
+            let series = made.unwrap_or(&k.series_uid);
+            let stack = match loaded(series) {
                 Some(stack) => Some(stack),
-                None => crate::data::series_stack(client, &k.study_uid, &k.series_uid)
+                None => crate::data::series_stack(client, &k.study_uid, series)
                     .await
                     .ok(),
             };
             source = stack.and_then(|s| {
                 s.instances
                     .iter()
-                    .find(|m| m.sop_instance_uid == k.sop_uid)
+                    .find(|m| made.is_some() || m.sop_instance_uid == k.sop_uid)
                     .cloned()
             });
             if source.is_some() {
@@ -2976,72 +2981,6 @@ fn ViewerWorkspace(
         Callback::new(move |(cell, sop): (usize, Option<String>)| choose_presentation(cell, sop));
     // A report replaces the report shown, else fills an empty cell; in a
     // single cell showing an image it goes next to the image.
-    // A PET series in `cell`: fused onto the anatomical series of its frame
-    // of reference (the one the cell shows first), else shown alone. A 3D
-    // cell keeps its 3D for a PET fused onto its CT (same frame of
-    // reference, overlapping it); any other goes to 2D as in any cell.
-    let open_pet_series = {
-        let (client, store_for) = (client.clone(), store_for.clone());
-        move |cell: usize, pet_uid: String| {
-            panel_tab.set(PanelTab::Pet);
-            let before = assignments.with_untracked(|a| a[cell].clone());
-            let preferred = before.as_deref().map(|uid| cell_source(uid).to_owned());
-            let shown_3d = before.as_deref().and_then(vrt_base).map(str::to_owned);
-            let candidates: Vec<SeriesSummary> = series.with_untracked(|list| {
-                list.iter()
-                    .filter(|s| is_image_series(s) && !is_pet_series(s) && !is_dose_series(s))
-                    .cloned()
-                    .collect()
-            });
-            let client = client.clone();
-            let own = studies.sibling_series(&pet_uid);
-            let pet_store = store_for(&pet_uid);
-            leptos::task::spawn_local(async move {
-                let pet_stack = match wait_stack(&pet_store).await {
-                    Ok(stack) => stack,
-                    Err(e) => {
-                        pet_status
-                            .try_set(Some((cell, trf("TEP indisponible : {e}", &[("e", e)]))));
-                        return;
-                    }
-                };
-                let stacks = candidate_stacks(&client, &candidates).await;
-                // The cell was given something else meanwhile, or is gone.
-                if assignments.try_with_untracked(|a| a[cell].clone()) != Some(before) {
-                    return;
-                }
-                let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                match open_pet(
-                    &pet_stack,
-                    &base_candidates(&stacks),
-                    preferred.as_deref(),
-                    &own,
-                ) {
-                    PetOpening::Fuse { base } if shown_3d.as_deref() == Some(base.as_str()) => {
-                        // The 3D of the CT it fuses onto stays: only its
-                        // functional overlay changes (its dose removed, said).
-                        put_pet_3d(cell, Some(PetDisplay::fusion(&pet_uid, &base)));
-                        if pet_status
-                            .try_with_untracked(|s| s.as_ref().is_some_and(|(c, _)| *c == cell))
-                            == Some(true)
-                        {
-                            pet_status.try_set(None);
-                        }
-                        active.try_set(cell);
-                    }
-                    PetOpening::Fuse { base } => {
-                        assign(cell, base.clone());
-                        pet[cell].try_set(Some(PetDisplay::fusion(&pet_uid, &base)));
-                    }
-                    PetOpening::Alone { reason } => {
-                        assign(cell, pet_uid.clone());
-                        pet[cell].try_set(Some(PetDisplay::alone(&pet_uid, None)));
-                        pet_status.try_set(Some((cell, reason)));
-                    }
-                }
-            });
-        }
-    };
     // Shows `target` in `cell` like `assign`, but the cell's dose and PET
     // follow it there when it is in their frame of reference (and overlaps
     // them): structures opened over a dose fused on another series of the
@@ -3100,6 +3039,123 @@ fn ViewerWorkspace(
             });
         }
     };
+    // A PET series in `cell`: fused onto the anatomical series of its frame
+    // of reference (the one the cell shows first), else shown alone. A 3D
+    // cell keeps its 3D for a PET fused onto its CT (same frame of
+    // reference, overlapping it); any other goes to 2D as in any cell.
+    let open_pet_series = {
+        let (client, store_for) = (client.clone(), store_for.clone());
+        let assign_keeping_overlays = assign_keeping_overlays.clone();
+        move |cell: usize, pet_uid: String| {
+            let assign_keeping_overlays = assign_keeping_overlays.clone();
+            panel_tab.set(PanelTab::Pet);
+            let before = assignments.with_untracked(|a| a[cell].clone());
+            let preferred = before.as_deref().map(|uid| cell_source(uid).to_owned());
+            let shown_3d = before.as_deref().and_then(vrt_base).map(str::to_owned);
+            let candidates: Vec<SeriesSummary> = series.with_untracked(|list| {
+                list.iter()
+                    .filter(|s| is_image_series(s) && !is_pet_series(s) && !is_dose_series(s))
+                    .cloned()
+                    .collect()
+            });
+            let client = client.clone();
+            let own = studies.sibling_series(&pet_uid);
+            let pet_store = store_for(&pet_uid);
+            leptos::task::spawn_local(async move {
+                let pet_stack = match wait_stack(&pet_store).await {
+                    Ok(stack) => stack,
+                    Err(e) => {
+                        pet_status
+                            .try_set(Some((cell, trf("TEP indisponible : {e}", &[("e", e)]))));
+                        return;
+                    }
+                };
+                let stacks = candidate_stacks(&client, &candidates).await;
+                // The cell was given something else meanwhile, or is gone.
+                if assignments.try_with_untracked(|a| a[cell].clone()) != Some(before) {
+                    return;
+                }
+                let own: Vec<&str> = own.iter().map(String::as_str).collect();
+                match open_pet(
+                    &pet_stack,
+                    &base_candidates(&stacks),
+                    preferred.as_deref(),
+                    &own,
+                ) {
+                    PetOpening::Fuse { base } if shown_3d.as_deref() == Some(base.as_str()) => {
+                        // The 3D of the CT it fuses onto stays: only its
+                        // functional overlay changes (its dose removed, said).
+                        put_pet_3d(cell, Some(PetDisplay::fusion(&pet_uid, &base)));
+                        if pet_status
+                            .try_with_untracked(|s| s.as_ref().is_some_and(|(c, _)| *c == cell))
+                            == Some(true)
+                        {
+                            pet_status.try_set(None);
+                        }
+                        active.try_set(cell);
+                    }
+                    PetOpening::Fuse { base } => {
+                        // The cell's dose follows onto that series when it fits there.
+                        assign_keeping_overlays(cell, base.clone());
+                        pet[cell].try_set(Some(PetDisplay::fusion(&pet_uid, &base)));
+                    }
+                    PetOpening::Alone { reason } => {
+                        assign(cell, pet_uid.clone());
+                        pet[cell].try_set(Some(PetDisplay::alone(&pet_uid, None)));
+                        pet_status.try_set(Some((cell, reason)));
+                    }
+                }
+            });
+        }
+    };
+    // Shows, in `cell`, the image of the series the PET `pet_uid` is fused onto passing
+    // nearest `point`, or puts the crosshair on it in an MPR plane of that series (waits
+    // up to 10 s for the fusion, chosen asynchronously); a 3D cell is left as it is.
+    let show_point_under_pet = {
+        let store_for = store_for.clone();
+        move |cell: usize, pet_uid: &str, point: Vec3| {
+            let store_for = store_for.clone();
+            let pet_uid = pet_uid.to_owned();
+            async move {
+                for _ in 0..100 {
+                    let base = pet[cell]
+                        .try_with_untracked(|d| {
+                            d.as_ref()
+                                .filter(|d| d.mode == PetMode::Fusion && d.pet_series == pet_uid)
+                                .and_then(|d| {
+                                    d.base
+                                        .as_deref()
+                                        .map(|b| crate::fusion::mpr_source(b).to_owned())
+                                })
+                        })
+                        .flatten();
+                    let shows = assignments
+                        .try_with_untracked(|a| a[cell].clone())
+                        .flatten();
+                    if let (Some(base), Some(shows)) = (base, shows) {
+                        if shows == base {
+                            let base_store = store_for(&base);
+                            if let Ok(stack) = wait_stack(&base_store).await
+                                && let Some(normal) = stack.plane(0).map(|p| p.normal())
+                                && let Some(i) = nearest_parallel_slice(&stack, normal, point)
+                            {
+                                states[cell].try_update(|s| s.show_slice(i, stack.len()));
+                            }
+                            return;
+                        }
+                        if shows.starts_with("mpr:") && crate::fusion::mpr_source(&shows) == base {
+                            crosshair.try_set(Some(Crosshair::on(&store_for(&base), point)));
+                            return;
+                        }
+                        if vrt_base(&shows) == Some(base.as_str()) {
+                            return;
+                        }
+                    }
+                    sleep(100).await;
+                }
+            }
+        }
+    };
     // RT Structure Sets: decoded once per instance, drawn on their referenced
     // series in every cell showing it or one of its MPR planes.
     let structure_sets = StructureSets::new();
@@ -3115,11 +3171,15 @@ fn ViewerWorkspace(
     let load_rtstruct = {
         let (client, store_for, owner) = (client.clone(), store_for.clone(), owner.clone());
         let assign_keeping_overlays = assign_keeping_overlays.clone();
+        let open_pet_series = open_pet_series.clone();
+        let show_point_under_pet = show_point_under_pet.clone();
         move |cell: usize, rt_series: String, sop: Option<String>, to_middle: bool| {
             let (client, store_for, owner) = (client.clone(), store_for.clone(), owner.clone());
             // Read in its own study, drawn on a series of that study.
             let study_uid = studies.study_of(&rt_series);
             let assign_keeping_overlays = assign_keeping_overlays.clone();
+            let open_pet_series = open_pet_series.clone();
+            let show_point_under_pet = show_point_under_pet.clone();
             rt_clicks.update_value(|n| *n += 1);
             let generation = rt_clicks.get_value();
             if rt_status.with_untracked(|s| s.as_ref().is_some_and(|(c, _)| *c == cell)) {
@@ -3281,6 +3341,29 @@ fn ViewerWorkspace(
                         return;
                     };
                     if keeps_3d_for(&reference, shows.as_deref()) {
+                        return;
+                    }
+                    // Made on a PET: the PET fused onto the CT of its frame of
+                    // reference as its card would (unless the cell fuses it
+                    // already), the structures drawn over both and the cell's
+                    // dose kept; a 3D cell keeps its 3D.
+                    if is_pet_uid(&reference) {
+                        let fused_here = pet[cell].try_with_untracked(|d| {
+                            d.as_ref().is_some_and(|d| {
+                                d.mode == PetMode::Fusion && d.pet_series == reference
+                            })
+                        }) == Some(true);
+                        if !fused_here {
+                            // The tab shown stays in front of the PET's settings.
+                            let tab = panel_tab.try_get_untracked();
+                            open_pet_series(cell, reference.clone());
+                            if let Some(tab) = tab {
+                                panel_tab.try_set(tab);
+                            }
+                        }
+                        if let Some((point, _)) = set.middle_point().filter(|_| to_middle) {
+                            show_point_under_pet(cell, &reference, point).await;
+                        }
                         return;
                     }
                     let on_plane = shows.as_deref().is_some_and(|uid| {
@@ -3619,6 +3702,8 @@ fn ViewerWorkspace(
     let on_show_roi = Callback::new({
         let store_for = store_for.clone();
         let assign_keeping_overlays = assign_keeping_overlays.clone();
+        let open_pet_series = open_pet_series.clone();
+        let show_point_under_pet = show_point_under_pet.clone();
         move |(sop, roi): (String, i32)| {
             let Some(set) = structure_sets.get(&sop) else {
                 return;
@@ -3633,6 +3718,41 @@ fn ViewerWorkspace(
             let reference = set.referenced_series.clone();
             let normal = set.geometry.normal.unwrap_or(Vec3::new(0.0, 0.0, 1.0));
             let active_cell = active.get_untracked().min(MAX_CELLS - 1);
+            // Made on a PET: shown where the PET is fused (the active cell
+            // first), else the PET fused in the active cell as its card would.
+            if is_pet_uid(&reference) {
+                let base_in = |c: usize| {
+                    pet[c].with_untracked(|d| {
+                        d.as_ref()
+                            .filter(|d| d.mode == PetMode::Fusion && d.pet_series == reference)
+                            .and_then(|d| d.base.as_deref())
+                            .map(|b| crate::fusion::mpr_source(b).to_owned())
+                    })
+                };
+                let visible = layout.get_untracked().cells();
+                let found = std::iter::once(active_cell)
+                    .chain(0..visible)
+                    .find_map(|c| Some((c, base_in(c)?)));
+                let cell = match found {
+                    Some((cell, base)) => {
+                        let shows = assignments.with_untracked(|a| a[cell].clone());
+                        if shows.as_deref().and_then(vrt_base) == Some(base.as_str()) {
+                            target_in_3d(cell, &store_for(&base), point);
+                            return;
+                        }
+                        cell
+                    }
+                    None => {
+                        let tab = panel_tab.get_untracked();
+                        open_pet_series(active_cell, reference.clone());
+                        panel_tab.set(tab);
+                        active_cell
+                    }
+                };
+                let show = show_point_under_pet(cell, &reference, point);
+                leptos::task::spawn_local(show);
+                return;
+            }
             let shows = assignments.with_untracked(|a| a[active_cell].clone());
             if shows.as_deref().is_some_and(|uid| {
                 uid.starts_with("mpr:") && crate::fusion::mpr_source(uid) == reference
@@ -4280,7 +4400,7 @@ fn ViewerWorkspace(
                 // Unsaved key images come back unsaved (`add_all`, never `toggle`,
                 // which would unmark one already there), with their description
                 // unless the reader has typed another since.
-                key_images.add_all(payload.record.key_images.clone());
+                key_images.add_all(payload.key_images());
                 if !payload.record.key_description.is_empty()
                     && key_images.description.get_untracked().trim().is_empty()
                 {
@@ -5437,40 +5557,6 @@ fn ViewerWorkspace(
     // Loaded once: later requests only show it again. The 3D of that series
     // stays as it is, its segments drawn there as surfaces (no middle slice,
     // the camera unmoved).
-    // Shows, in `cell`, the image of the series the PET `pet_uid` is fused onto passing
-    // nearest `point` (waits up to 10 s for the fusion, chosen asynchronously).
-    let show_point_under_pet = {
-        let store_for = store_for.clone();
-        move |cell: usize, pet_uid: &str, point: Vec3| {
-            let store_for = store_for.clone();
-            let pet_uid = pet_uid.to_owned();
-            async move {
-                for _ in 0..100 {
-                    let base = pet[cell]
-                        .try_with_untracked(|d| {
-                            d.as_ref()
-                                .filter(|d| d.mode == PetMode::Fusion && d.pet_series == pet_uid)
-                                .and_then(|d| d.base.clone())
-                        })
-                        .flatten();
-                    if let Some(base) = base
-                        && assignments.try_with_untracked(|a| a[cell].as_deref() == Some(&base))
-                            == Some(true)
-                    {
-                        let base_store = store_for(&base);
-                        if let Ok(stack) = wait_stack(&base_store).await
-                            && let Some(normal) = stack.plane(0).map(|p| p.normal())
-                            && let Some(i) = nearest_parallel_slice(&stack, normal, point)
-                        {
-                            states[cell].try_update(|s| s.show_slice(i, stack.len()));
-                        }
-                        return;
-                    }
-                    sleep(100).await;
-                }
-            }
-        }
-    };
     let load_seg = {
         let client = client.clone();
         let store_for = store_for.clone();
@@ -6245,6 +6331,23 @@ fn ViewerWorkspace(
         let cell = active.get().min(MAX_CELLS - 1);
         assignments.with(|a| a[cell].as_deref().and_then(vrt_base).is_some())
     });
+    // « Pixels nets »: the user's preference, for every cell; written as a deviation from
+    // the site's (or the application's) smoothing, nothing when it matches it.
+    let user_prefs = use_context::<crate::preferences::UserPreferences>();
+    let sharp_pixels =
+        Signal::derive(move || user_prefs.is_some_and(|p| !p.resolved.with(|r| r.smooth)));
+    let on_sharp_pixels = Callback::new(move |()| {
+        let Some(prefs) = user_prefs else {
+            return;
+        };
+        let smooth = !prefs.resolved.with_untracked(|r| r.smooth);
+        let below = crate::preferences::Resolved::from_layers(
+            &prefs.site(),
+            &crate::preferences::Preferences::default(),
+        )
+        .smooth;
+        prefs.update(|p| p.display.smooth = (smooth != below).then_some(smooth));
+    });
     let on_reset = reset_callback(
         states,
         active,
@@ -6316,8 +6419,21 @@ fn ViewerWorkspace(
             let uid = assignments
                 .with(|a| a[cell].clone())
                 .ok_or(KeyRefusal::NoImage)?;
-            if vrt_base(&uid).is_some() {
-                return Err(KeyRefusal::Volume);
+            // A 3D view: a capture of what it shows, in its base series' study.
+            if let Some(base) = vrt_base(&uid) {
+                let stack = store_for(base)
+                    .stack()
+                    .and_then(Result::ok)
+                    .ok_or(KeyRefusal::NoImage)?;
+                return key_images::markable(&Shown {
+                    stack: &stack,
+                    slice: None,
+                    view: key_images::ShownView::Capture {
+                        source_series: base,
+                    },
+                    slab: None,
+                    presentation: None,
+                });
             }
             if is_document_uid(&uid) {
                 return Err(KeyRefusal::Document);
@@ -6330,11 +6446,10 @@ fn ViewerWorkspace(
                 return Err(KeyRefusal::Video);
             }
             let slide = store.is_slide() == Some(true);
-            let stack = store.stack().and_then(Result::ok).ok_or(if slide {
-                KeyRefusal::Slide
-            } else {
-                KeyRefusal::NoImage
-            })?;
+            let stack = store
+                .stack()
+                .and_then(Result::ok)
+                .ok_or(KeyRefusal::NoImage)?;
             let (slice, slab) = states[cell].with(|s| (s.slice, s.slab));
             // Only a slab of at least two images is one (`Viewport`'s `effective_slab`).
             let slab = slab.zip(slice).and_then(|(slab, slice)| {
@@ -6343,30 +6458,149 @@ fn ViewerWorkspace(
             let presentation = presentations[cell]
                 .get()
                 .and_then(|sop| presentation_states.summary(&sop));
+            let base = store.source_store();
+            let plane_name = store.mpr().map(|(plane, _, _)| format!("{plane:?}"));
+            let view = match &plane_name {
+                Some(plane_name) => key_images::ShownView::Mpr {
+                    base_series: base.series_uid(),
+                    plane_name,
+                },
+                None if slide => key_images::ShownView::Capture {
+                    source_series: store.series_uid(),
+                },
+                None => key_images::ShownView::Native,
+            };
             key_images::markable(&Shown {
                 stack: &stack,
                 slice,
-                mpr: store.mpr().is_some(),
-                slide,
+                view,
                 slab,
                 presentation: presentation.as_ref(),
             })
         })
     };
+    // Makes the image of key image `candidate` of cell `cell` (an MPR plane: its values, now;
+    // a 3D view or a slide: its pixels, captured) and marks it with `title`; says why not.
+    let make_key_image = {
+        let store_for = store_for.clone();
+        move |cell: usize, candidate: KeyImage, title: oxideviewer_core::kos::KeyObjectTitle| {
+            let Some(derived) = candidate.derived.clone() else {
+                return;
+            };
+            let Some(uid) = assignments.with_untracked(|a| a[cell].clone()) else {
+                return;
+            };
+            let source_store = store_for(&derived.source_series);
+            let Some(source) = source_store
+                .stack()
+                .and_then(Result::ok)
+                .and_then(|s| s.instances.first().cloned())
+            else {
+                key_status.set(Some(
+                    tr("Image clé : série source indisponible.").to_owned(),
+                ));
+                return;
+            };
+            let study = candidate.study_uid.clone();
+            let slot = key_images.derived_slot(&study);
+            let fail = move |e: String| {
+                key_status.try_set(Some(trf("Image clé non créée : {e}", &[("e", e)])));
+            };
+            let next = slot.1 + 1;
+            let done = move |image: KeyImage| {
+                key_images.derived_made(&study, &image.series_uid, next);
+                key_images.toggle(image, title.clone());
+                key_status.try_set(None);
+            };
+            match &derived.view {
+                key_images::DerivedView::Plane { slab, .. } => {
+                    let store = store_for(&uid);
+                    let Some(slice) = candidate.slice else {
+                        return;
+                    };
+                    let frame = match slab {
+                        Some(slab) => match store.slab_frame(slice, *slab) {
+                            crate::data::SlabFrame::Ready(frame) => Some(frame),
+                            _ => None,
+                        },
+                        None => store.frame_now(slice),
+                    };
+                    let Some(frame) = frame.filter(|f| !f.is_color()) else {
+                        fail(tr("image en cours de calcul, réessayez").to_owned());
+                        return;
+                    };
+                    let window = states[cell]
+                        .with_untracked(|s| s.voi)
+                        .map(|v| (v.center, v.width));
+                    let oblique = store.mpr().is_some_and(|(_, _, grid)| !grid.is_lattice());
+                    match key_images::make_plane_image(
+                        candidate,
+                        &frame.values,
+                        (frame.width, frame.height),
+                        window,
+                        &source,
+                        slot.clone(),
+                        oblique,
+                    ) {
+                        Ok(image) => done(image),
+                        Err(e) => fail(e),
+                    }
+                }
+                key_images::DerivedView::Capture => {
+                    let what = if vrt_base(&uid).is_some() {
+                        "Rendu 3D"
+                    } else {
+                        "Lame entière"
+                    };
+                    let derivation = match source.raw.i32(dicom_dictionary_std::tags::SERIES_NUMBER)
+                    {
+                        Some(n) => format!("{what} de la série {n}"),
+                        None => what.to_owned(),
+                    };
+                    leptos::task::spawn_local(async move {
+                        let pixels = crate::capture::viewport_rgb(cell).await;
+                        let (rgb, w, h) = match pixels {
+                            Ok(p) => p,
+                            Err(e) => {
+                                fail(e.as_string().unwrap_or_else(|| format!("{e:?}")));
+                                return;
+                            }
+                        };
+                        match key_images::make_capture_image(
+                            candidate,
+                            &rgb,
+                            (w, h),
+                            &source,
+                            slot,
+                            derivation,
+                        ) {
+                            Ok(image) => done(image),
+                            Err(e) => fail(e),
+                        }
+                    });
+                }
+            }
+        }
+    };
     // Marks or unmarks it with the current title (`K`, the star), else says why not.
+    // An image to make (an MPR plane, a 3D view, a slide) is made, unless that plane is marked
+    // with the title already: then it is unmarked.
     let on_key_image = Callback::new(move |()| match key_candidate.get_untracked() {
         Ok(image) => {
-            key_images.toggle(image, key_images.title_untracked());
+            let title = key_images.title_untracked();
+            if image.derived.is_some() && !untrack(|| key_images.has_mark(&image, &title)) {
+                let cell = active.get_untracked().min(MAX_CELLS - 1);
+                make_key_image(cell, image, title);
+                return;
+            }
+            key_images.toggle(image, title);
             key_status.set(None);
         }
         Err(refusal) => key_status.set(Some(refusal.message().to_owned())),
     });
     let key_image_on = Signal::derive(move || {
         let title = key_images.title();
-        key_candidate.with(|c| {
-            c.as_ref()
-                .is_ok_and(|k| key_images.has(&k.sop_uid, k.frame, &title))
-        })
+        key_candidate.with(|c| c.as_ref().is_ok_and(|k| key_images.has_mark(k, &title)))
     });
     let key_image_refusal = Signal::derive(move || {
         key_candidate.with(|c| c.as_ref().err().map(|r| r.message().to_owned()))
@@ -6769,6 +7003,9 @@ fn ViewerWorkspace(
         };
         sync_links.with(|links| links.iter().any(|l| l.involves(&uid)))
     });
+    // The slice synchronisation as it was before the first link turned it on: given back
+    // once the last link is broken.
+    let sync_before_links = StoredValue::new(None::<bool>);
     // « Synchroniser ici » (`L`): the active cell linked with each visible
     // parallel cell of another study without a common frame of reference, at
     // the slices they show; the slices synchronised from then on.
@@ -6782,11 +7019,15 @@ fn ViewerWorkspace(
             if made.is_empty() {
                 return;
             }
+            if sync_links.with_untracked(Vec::is_empty) {
+                sync_before_links.set_value(Some(sync_slices.get_untracked()));
+            }
             sync_links.update(|links| *links = crate::sync_links::with_links(links, made));
             sync_slices.set(true);
         }
     });
-    // « Délier »: the links of the active cell's series broken.
+    // « Délier » (or `L` again): the links of the active cell's series broken; the last one
+    // gone, the slice synchronisation as it was before them.
     let on_unlink = Callback::new(move |()| {
         let cell = active.get_untracked().min(MAX_CELLS - 1);
         let Some(uid) = assignments.with_untracked(|a| a[cell].clone()) else {
@@ -6794,6 +7035,12 @@ fn ViewerWorkspace(
         };
         if sync_links.with_untracked(|links| links.iter().any(|l| l.involves(&uid))) {
             sync_links.update(|links| *links = crate::sync_links::without(links, &uid));
+            if sync_links.with_untracked(Vec::is_empty)
+                && let Some(before) = sync_before_links.get_value()
+            {
+                sync_before_links.set_value(None);
+                sync_slices.set(before);
+            }
         }
     });
     // Shift + wheel moved `cell` alone: the offsets of its links follow
@@ -7128,40 +7375,69 @@ fn ViewerWorkspace(
     let shown_tab = move || shown_panel_tab(panel_tab.get(), tab_exists);
     let is_shown = move |tab: PanelTab| shown_tab() == Some(tab);
     let measurements_shown = move || is_shown(PanelTab::Measurements);
-    // The tabs scroll sideways when the panel is too narrow for them: the
-    // shown one is brought into view, and the wheel scrolls them.
-    let tabs_ref = NodeRef::<leptos::html::Div>::new();
-    Effect::new(move |_| {
-        shown_tab();
-        // The count in « Mesures (n) » changes the tab's width.
-        annotations.list.with(Vec::len);
-        key_images.len();
-        let Some(tabs) = tabs_ref.get() else {
-            return;
-        };
-        request_animation_frame(move || {
-            if let Ok(Some(active)) = tabs.query_selector("button.active") {
-                let options = web_sys::ScrollIntoViewOptions::new();
-                options.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                options.set_inline(web_sys::ScrollLogicalPosition::Nearest);
-                active.scroll_into_view_with_scroll_into_view_options(&options);
-            }
-        });
-    });
-    let on_tabs_wheel = move |ev: leptos::ev::WheelEvent| {
-        let Some(tabs) = tabs_ref.get_untracked() else {
-            return;
-        };
-        let delta = if ev.delta_y().abs() > ev.delta_x().abs() {
-            ev.delta_y()
-        } else {
-            return;
-        };
-        if tabs.scroll_width() > tabs.client_width() {
-            tabs.set_scroll_left(tabs.scroll_left() + delta.round() as i32);
-            ev.prevent_default();
+    // The tabs are chosen in a menu (`tab-picker`): its button names the tab shown, the list
+    // of the tabs that exist opens under it, closed by a choice, Escape or a click elsewhere;
+    // the wheel over the button goes to the next or previous tab.
+    let tabs_open = RwSignal::new(false);
+    let tab_label = move |tab: PanelTab| -> String {
+        match tab {
+            PanelTab::Workflow => tr("Workflow").to_owned(),
+            PanelTab::Segmentation => tr("Segmentation").to_owned(),
+            PanelTab::RtStruct => tr("RT Struct").to_owned(),
+            PanelTab::Plan => tr("Plan").to_owned(),
+            PanelTab::Dose => tr("Dose").to_owned(),
+            PanelTab::Pet => tr("TEP").to_owned(),
+            PanelTab::Vrt => tr("3D").to_owned(),
+            PanelTab::Measurements => trf(
+                "Mesures ({n})",
+                &[("n", annotations.list.with(Vec::len).to_string())],
+            ),
         }
     };
+    let on_tabs_wheel = move |ev: leptos::ev::WheelEvent| {
+        if ev.delta_y().abs() < 1.0 {
+            return;
+        }
+        ev.prevent_default();
+        let order = PanelTab::ALL
+            .into_iter()
+            .filter(|&t| untrack(|| tab_exists(t)))
+            .collect::<Vec<_>>();
+        let Some(current) = untrack(shown_tab) else {
+            return;
+        };
+        let Some(i) = order.iter().position(|&t| t == current) else {
+            return;
+        };
+        let next = if ev.delta_y() > 0.0 {
+            (i + 1).min(order.len() - 1)
+        } else {
+            i.saturating_sub(1)
+        };
+        panel_tab.set(order[next]);
+    };
+    let tabs_keys = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && tabs_open.get_untracked() {
+            tabs_open.set(false);
+        }
+    });
+    let tabs_outside = window_event_listener(leptos::ev::pointerdown, move |ev| {
+        if !tabs_open.get_untracked() {
+            return;
+        }
+        let inside = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.closest(".tab-picker").ok().flatten())
+            .is_some();
+        if !inside {
+            tabs_open.set(false);
+        }
+    });
+    on_cleanup(move || {
+        tabs_keys.remove();
+        tabs_outside.remove();
+    });
     let toggle_label = move || {
         if panel_collapsed.get() {
             tr("Déplier le panneau")
@@ -7169,12 +7445,21 @@ fn ViewerWorkspace(
             tr("Replier le panneau")
         }
     };
-    // Series of the active cell for the « RT Struct » tab (the source series
-    // of an MPR plane).
+    // Series whose structure sets the active cell draws, for the « RT Struct »
+    // tab: its own (the source series of an MPR plane) and its fused PET's.
     let rt_active_series = Signal::derive(move || {
-        panel_store
+        let mut drawn: Vec<String> = panel_store
             .get()
             .map(|s| s.source_store().series_uid().to_owned())
+            .into_iter()
+            .collect();
+        let cell = panel_cell.get();
+        drawn.extend(pet[cell].with(|d| {
+            d.as_ref()
+                .filter(|d| d.mode == PetMode::Fusion)
+                .map(|d| d.pet_series.clone())
+        }));
+        drawn
     });
     // Starting a workflow shows its tools in the Workflow tab, under its name.
     let on_start_workflow = Callback::new(move |w: Workflow| {
@@ -7512,10 +7797,52 @@ fn ViewerWorkspace(
         }
     });
     let measure_text = Callback::new(move |a: Annotation| measured.run(a).text);
-    let on_jump = Callback::new({
+    // Plane `p` of an MPR no cell may show (a measurement or a key image made of it): the MPR
+    // of its base series, opened if it is not (in the active cell, or the image cell of a
+    // report), its planes turned to `p` (BF-04), the crosshair on `centre`.
+    let show_mpr_plane = {
         let store_for = store_for.clone();
         let stores = stores.clone();
         let open_mpr = open_mpr.clone();
+        move |p: oxideviewer_core::annotation::MprPlaneRef, centre: Option<Vec3>| {
+            let base_uid = p.base_series_uid.clone();
+            let open: Option<SeriesStore> = assignments.with_untracked(|cells| {
+                cells.iter().flatten().find_map(|uid| {
+                    let store = stores.borrow().get(uid).cloned()?;
+                    (store.mpr().is_some() && store.source_store().series_uid() == base_uid)
+                        .then_some(store)
+                })
+            });
+            match (open, centre) {
+                (Some(store), Some(point)) => {
+                    if let Some((_, volume, _)) = store.mpr() {
+                        mpr_orientations.align(&base_uid, &volume, &p);
+                    }
+                    crosshair.set(Some(Crosshair::on(&store, point)));
+                }
+                (Some(_), None) => {}
+                (None, _) => {
+                    if !is_image_uid(&base_uid) {
+                        return;
+                    }
+                    let cell = active.get_untracked().min(MAX_CELLS - 1);
+                    let cell = if assignments
+                        .with_untracked(|a| a[cell].as_deref().is_some_and(is_document_uid))
+                    {
+                        cell_for(&base_uid)
+                    } else {
+                        cell
+                    };
+                    assign(cell, base_uid.clone());
+                    active.set(cell);
+                    open_mpr(store_for(&base_uid), centre, Some(p));
+                }
+            }
+        }
+    };
+    let on_jump = Callback::new({
+        let store_for = store_for.clone();
+        let show_mpr_plane = show_mpr_plane.clone();
         move |a: Annotation| {
             // Placed on no image: nowhere to go.
             if a.unplaced.is_some() {
@@ -7539,35 +7866,8 @@ fn ViewerWorkspace(
             let closed = a.series_uid.starts_with("mpr:") && !shown(&a.series_uid);
             if let Some(p) = a.mpr_plane.as_ref().filter(|_| a.is_off_slice() || closed) {
                 annotations.selected.set(Some(a.id));
-                let base_uid = p.base_series_uid.clone();
                 let centre = oxideviewer_core::annotation::centroid(&a.points);
-                let open: Option<SeriesStore> = assignments.with_untracked(|cells| {
-                    cells.iter().flatten().find_map(|uid| {
-                        let store = stores.borrow().get(uid).cloned()?;
-                        (store.mpr().is_some() && store.source_store().series_uid() == base_uid)
-                            .then_some(store)
-                    })
-                });
-                match (open, centre) {
-                    (Some(store), Some(point)) => {
-                        // The planes turned back to the measurement's (BF-04), then
-                        // the crosshair on it.
-                        if let Some((_, volume, _)) = store.mpr() {
-                            mpr_orientations.align(&base_uid, &volume, p);
-                        }
-                        crosshair.set(Some(Crosshair::on(&store, point)));
-                    }
-                    (Some(_), None) => {}
-                    (None, _) => {
-                        if !is_image_uid(&base_uid) {
-                            return;
-                        }
-                        let cell = jump_cell(&base_uid);
-                        assign(cell, base_uid.clone());
-                        active.set(cell);
-                        open_mpr(store_for(&base_uid), centre, Some(p.clone()));
-                    }
-                }
+                show_mpr_plane(p.clone(), centre);
                 return;
             }
             // On a slide: centre the measurement, keeping the zoom.
@@ -7857,10 +8157,25 @@ fn ViewerWorkspace(
     let on_key_jump = Callback::new({
         let store_for = store_for.clone();
         let show_presentation = show_presentation.clone();
+        let show_mpr_plane = show_mpr_plane.clone();
         move |id: u32| {
             let Some(k) = key_images.get(id) else {
                 return;
             };
+            // An image made of an MPR plane, not in the study's series yet (unsaved, or the
+            // list not read again): that plane of the MPR of its base.
+            if let Some(d) = k.derived.as_ref().filter(|_| !is_image_uid(&k.series_uid))
+                && let key_images::DerivedView::Plane {
+                    plane,
+                    plane_name,
+                    centre,
+                    ..
+                } = &d.view
+            {
+                let p = reports::mpr_plane_ref(&d.source_series, plane_name, plane);
+                show_mpr_plane(p, Some(*centre));
+                return;
+            }
             if k.unplaced.is_some() || !is_image_uid(&k.series_uid) {
                 return;
             }
@@ -8046,13 +8361,17 @@ fn ViewerWorkspace(
                         return;
                     }
                 };
-                // One STOW per study, on its own path, one after the other.
+                // One STOW per study, on its own path, one after the other: the images
+                // made for its key images (MPR planes, 3D views) first, then its KOS.
                 let mut results = Vec::new();
+                let mut made: Vec<Vec<String>> = Vec::new();
                 for series in &encoded.series {
-                    let parts: Vec<Vec<u8>> = series
-                        .files
+                    let pending = key_images.pending_files(&series.study_uid);
+                    made.push(pending.iter().map(|(sop, _)| sop.clone()).collect());
+                    let parts: Vec<Vec<u8>> = pending
                         .iter()
-                        .map(|(_, bytes)| bytes.clone())
+                        .map(|(_, file)| file.as_ref().clone())
+                        .chain(series.files.iter().map(|(_, bytes)| bytes.clone()))
                         .collect();
                     let result =
                         store_in_open_study(&client, studies, &series.study_uid, &parts).await;
@@ -8072,8 +8391,9 @@ fn ViewerWorkspace(
                 }
                 // As written, and only those of the studies the PACS took: one
                 // changed meanwhile stays unsaved.
-                for (series, result) in encoded.series.iter().zip(&results) {
+                for ((series, result), made) in encoded.series.iter().zip(&results).zip(&made) {
                     if result.is_ok() {
+                        key_images.files_were_stored(made);
                         key_images.mark_stored(&series.images);
                         refresh(series.study_uid.clone());
                     }
@@ -8137,15 +8457,25 @@ fn ViewerWorkspace(
                                 .series
                                 .into_iter()
                                 .map(|series| {
+                                    // The images made for its key images, then its KOS.
+                                    let made = key_images.derived_files(&series.study_uid);
                                     let date = studies
                                         .summary_of(&series.study_uid)
                                         .map(|s| s.study_date.trim().to_owned())
                                         .filter(|d| !d.is_empty())
                                         .unwrap_or(series.study_uid);
-                                    let files = series
-                                        .files
+                                    let files = made
                                         .into_iter()
-                                        .map(|(title, bytes)| (title.meaning().to_owned(), bytes))
+                                        .enumerate()
+                                        .map(|(i, (_, file))| {
+                                            (
+                                                format!("Image clé reconstruite {}", i + 1),
+                                                file.as_ref().clone(),
+                                            )
+                                        })
+                                        .chain(series.files.into_iter().map(|(title, bytes)| {
+                                            (title.meaning().to_owned(), bytes)
+                                        }))
                                         .collect();
                                     (date, files)
                                 })
@@ -8862,13 +9192,13 @@ fn ViewerWorkspace(
                 ev.prevent_default();
                 return;
             }
-            // No key image in 3D: said, so that `K` does not seem lost.
+            // A key image of the 3D view: a capture of what it shows.
             if volume_action == Some(KeyAction::KeyImage) {
                 ev.prevent_default();
                 if ev.repeat() {
                     return;
                 }
-                key_status.set(Some(KeyRefusal::Volume.message().to_owned()));
+                on_key_image.run(());
                 return;
             }
             // Everything the 3D draws over its CT — the PET fused in it, its
@@ -9243,12 +9573,17 @@ fn ViewerWorkspace(
             // The 3D of the active series.
             KeyAction::Open3d => on_vrt.run(VrtOpen::Here),
             // « Synchroniser ici » (BF-06): the active cell linked with the
-            // visible cells of another study without a common frame.
+            // visible cells of another study without a common frame; `L` on a
+            // linked cell breaks its links (« Délier »).
             KeyAction::SyncHere => {
                 if ev.repeat() || ev.ctrl_key() || ev.meta_key() {
                     return;
                 }
-                on_sync_here.run(());
+                if unlink_available.get_untracked() {
+                    on_unlink.run(());
+                } else {
+                    on_sync_here.run(());
+                }
             }
             // The shown image marked or unmarked as a key image (BF-26); nothing while a
             // measurement is being traced.
@@ -9576,6 +9911,36 @@ fn ViewerWorkspace(
         let dose_overlay_of = dose_overlay_of.clone();
         Signal::derive(move || dose_overlay_of(i))
     });
+    // Each cell's dose unit in step with the largest value of the instance
+    // it shows (mGy below 1 Gy, else Gy) until the user chooses one
+    // (`fit_unit`, which writes only on a change).
+    for (cell_dose, overlay) in dose.into_iter().zip(dose_overlays) {
+        let largest = Memo::new(move |_| {
+            if !cell_dose.with(|d| d.as_ref().is_some_and(|d| d.unit_auto)) {
+                return None;
+            }
+            overlay.with(|o| {
+                let v = o.as_ref()?.state.ready()?;
+                Some((v.automatic_reference(), v.info.units.clone()))
+            })
+        });
+        Effect::new(move |_| {
+            let Some((largest, units)) = largest.get() else {
+                return;
+            };
+            let fits = cell_dose.with_untracked(|d| {
+                d.as_ref()
+                    .is_none_or(|d| !d.unit_auto || d.unit == automatic_unit(largest, &units))
+            });
+            if !fits {
+                cell_dose.update(|d| {
+                    if let Some(d) = d {
+                        fit_unit(d, largest, &units);
+                    }
+                });
+            }
+        });
+    }
     // DVH reports: the dialog, the progress of the last analysis (per cell)
     // and the DVHs computed so far (dose instance and structure set).
     let dvh_report = RwSignal::new(None::<DvhReport>);
@@ -10843,9 +11208,17 @@ fn ViewerWorkspace(
                         plans.marks(frame.as_deref())
                     })
                 };
+                // Those made on the PET fused in the cell are drawn over its series too.
                 let structures = {
                     let source = store.source_store().series_uid().to_owned();
-                    Signal::derive(move || structure_sets.for_series(&source))
+                    Signal::derive(move || {
+                        let fused = pet[i].with(|d| {
+                            d.as_ref()
+                                .filter(|d| d.mode == PetMode::Fusion)
+                                .map(|d| d.pet_series.clone())
+                        });
+                        structure_sets.for_cell(&source, fused.as_deref())
+                    })
                 };
                 let presentation = Signal::derive(move || {
                     if mpr {
@@ -11121,6 +11494,8 @@ fn ViewerWorkspace(
                 slab_peers=slab_peers
                 window_presets_unavailable=window_presets_unavailable
                 on_reset=on_reset
+                sharp_pixels=sharp_pixels
+                on_sharp_pixels=on_sharp_pixels
                 key_image_on=key_image_on
                 key_image_refusal=key_image_refusal
                 on_key_image=on_key_image
@@ -11185,14 +11560,38 @@ fn ViewerWorkspace(
                 >
                     {panel_toggle_icon()}
                 </button>
-                <div class="tabs" role="tablist" node_ref=tabs_ref on:wheel=on_tabs_wheel>
+                <div class="tab-picker">
+                <button
+                    class="tab-current"
+                    data-testid="tab-picker"
+                    aria-haspopup="true"
+                    aria-expanded=move || tabs_open.get().to_string()
+                    title=move || tr("Choisir l'onglet (molette : suivant, précédent)")
+                    on:click=move |_| tabs_open.update(|o| *o = !*o)
+                    on:wheel=on_tabs_wheel
+                >
+                    <span class="tab-current-label" data-testid="tab-picker-label">
+                        {move || match shown_tab() {
+                            Some(tab) => tab_label(tab),
+                            None => tr("Panneau").to_owned(),
+                        }}
+                    </span>
+                    {move || (shown_tab() == Some(PanelTab::Measurements) && !key_images.is_empty()).then(|| view! {
+                        <span class="tab-key-count">{format!(" ★ {}", key_images.len())}</span>
+                    })}
+                    {chevron_icon()}
+                </button>
+                <div class="tabs" role="tablist" hidden=move || !tabs_open.get()>
                     {writable.then(|| view! {
                         <button
                             role="tab"
                             data-testid="panel-tab-workflow"
                             class:active=move || is_shown(PanelTab::Workflow)
                             aria-selected=move || is_shown(PanelTab::Workflow).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Workflow)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Workflow);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("Workflow")}
                         </button>
@@ -11203,7 +11602,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-segmentation"
                             class:active=move || is_shown(PanelTab::Segmentation)
                             aria-selected=move || is_shown(PanelTab::Segmentation).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Segmentation)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Segmentation);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("Segmentation")}
                         </button>
@@ -11214,7 +11616,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-rtstruct"
                             class:active=move || is_shown(PanelTab::RtStruct)
                             aria-selected=move || is_shown(PanelTab::RtStruct).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::RtStruct)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::RtStruct);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("RT Struct")}
                         </button>
@@ -11225,7 +11630,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-plan"
                             class:active=move || is_shown(PanelTab::Plan)
                             aria-selected=move || is_shown(PanelTab::Plan).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Plan)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Plan);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("Plan")}
                         </button>
@@ -11236,7 +11644,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-dose"
                             class:active=move || is_shown(PanelTab::Dose)
                             aria-selected=move || is_shown(PanelTab::Dose).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Dose)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Dose);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("Dose")}
                         </button>
@@ -11247,7 +11658,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-pet"
                             class:active=move || is_shown(PanelTab::Pet)
                             aria-selected=move || is_shown(PanelTab::Pet).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Pet)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Pet);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("TEP")}
                         </button>
@@ -11258,7 +11672,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-vrt"
                             class:active=move || is_shown(PanelTab::Vrt)
                             aria-selected=move || is_shown(PanelTab::Vrt).to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Vrt)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Vrt);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || tr("3D")}
                         </button>
@@ -11269,7 +11686,10 @@ fn ViewerWorkspace(
                             data-testid="panel-tab-measurements"
                             class:active=measurements_shown
                             aria-selected=move || measurements_shown().to_string()
-                            on:click=move |_| panel_tab.set(PanelTab::Measurements)
+                            on:click=move |_| {
+                                panel_tab.set(PanelTab::Measurements);
+                                tabs_open.set(false);
+                            }
                         >
                             {move || trf("Mesures ({n})", &[("n", annotations.list.with(Vec::len).to_string())])}
                             {move || (!key_images.is_empty()).then(|| view! {
@@ -11279,6 +11699,7 @@ fn ViewerWorkspace(
                             })}
                         </button>
                     })}
+                </div>
                 </div>
             </div>
             <SegLoadingBars loads=seg_loads series=series.into() />

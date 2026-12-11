@@ -339,6 +339,19 @@ impl StructureSets {
         })
     }
 
+    /// Tracked: the sets drawn in a cell showing `source` (an image series,
+    /// the source of an MPR plane) with the PET `fused` fused onto it: those
+    /// of the series, then those made on the PET (drawn over the series as a
+    /// SEG made on the PET is).
+    pub fn for_cell(&self, source: &str, fused: Option<&str>) -> Vec<StructureSet> {
+        self.sets.with(|list| {
+            drawn_in_cell(list, source, fused)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
+    }
+
     /// Untracked: the set of instance `sop_uid`, if loaded.
     pub fn get(&self, sop_uid: &str) -> Option<StructureSet> {
         self.sets
@@ -365,6 +378,24 @@ impl StructureSets {
         self.sets
             .update(|list| list.retain(|s| s.sop_uid != sop_uid));
     }
+}
+
+/// The sets of `list` drawn in a cell showing `source` with the PET `fused`
+/// fused onto it: those of `source` first, then those of the PET.
+pub fn drawn_in_cell<'a>(
+    list: &'a [StructureSet],
+    source: &str,
+    fused: Option<&str>,
+) -> Vec<&'a StructureSet> {
+    let fused = fused.filter(|f| *f != source);
+    let on = |series: &str| {
+        list.iter()
+            .filter(|s| s.referenced_series == series)
+            .collect::<Vec<_>>()
+    };
+    let mut drawn = on(source);
+    drawn.extend(fused.map(on).unwrap_or_default());
+    drawn
 }
 
 impl Default for StructureSets {
@@ -514,6 +545,35 @@ mod tests {
             hidden: RwSignal::new(BTreeSet::new()),
             selected: RwSignal::new(None),
         }
+    }
+
+    fn set_on(sop: &str, series: &str) -> StructureSet {
+        StructureSet {
+            sop_uid: sop.into(),
+            referenced_series: series.into(),
+            ..set_of(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_cell_draws_the_sets_of_its_series_then_of_its_fused_pet() {
+        let list = [
+            set_on("A", "PT"),
+            set_on("B", "CT"),
+            set_on("C", "MR"),
+            set_on("D", "CT"),
+        ];
+        let sops = |source: &str, fused: Option<&str>| -> Vec<String> {
+            drawn_in_cell(&list, source, fused)
+                .iter()
+                .map(|s| s.sop_uid.clone())
+                .collect()
+        };
+        assert_eq!(sops("CT", None), ["B", "D"]);
+        assert_eq!(sops("CT", Some("PT")), ["B", "D", "A"]);
+        // A PET shown alone draws its own sets once.
+        assert_eq!(sops("PT", Some("PT")), ["A"]);
+        assert_eq!(sops("MR", Some("OTHER")), ["C"]);
     }
 
     #[test]

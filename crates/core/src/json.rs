@@ -127,6 +127,15 @@ impl DicomJson {
             .filter_map(|(k, v)| Some((k.as_str(), v.as_object()?)))
     }
 
+    /// Sets `tag` to one text value of `vr` (replacing what it held, a
+    /// `BulkDataURI` or an `InlineBinary` included).
+    pub fn set_text(&mut self, tag: Tag, vr: &str, value: &str) {
+        self.0.insert(
+            tag_key(tag),
+            serde_json::json!({"vr": vr, "Value": [value]}),
+        );
+    }
+
     pub fn inline_binary(&self, tag: Tag) -> Option<Vec<u8>> {
         let encoded = self.attribute(tag)?.get("InlineBinary")?.as_str()?;
         base64::engine::general_purpose::STANDARD

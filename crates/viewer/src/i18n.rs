@@ -1084,6 +1084,27 @@ const EN: &[(&str, &str)] = &[
         "Freehand ROI (drag around the region)",
     ),
     ("Inverser", "Invert"),
+    ("Pixels nets", "Sharp pixels"),
+    (
+        "Image clé : série source indisponible.",
+        "Key image: source series unavailable.",
+    ),
+    (
+        "image en cours de calcul, réessayez",
+        "image still being computed, try again",
+    ),
+    ("Image clé non créée : {e}", "Key image not made: {e}"),
+    ("Images clés reconstruites", "Reconstructed key images"),
+    ("image reconstruite", "reconstructed image"),
+    (
+        "image reconstruite, épaisseur {mode} de {mm} mm",
+        "reconstructed image, {mode} slab of {mm} mm",
+    ),
+    ("capture de la vue", "capture of the view"),
+    (
+        "Pixels nets : chaque pixel dessiné en carré, sans lissage entre pixels (images, TEP et dose ; retenu pour les prochaines sessions)",
+        "Sharp pixels: each pixel drawn as a square, without smoothing between pixels (images, PET and dose; kept for the next sessions)",
+    ),
     ("Rotation 90°", "Rotate 90°"),
     ("MPR", "MPR"),
     ("Miroir horizontal", "Flip horizontally"),
@@ -1291,9 +1312,16 @@ const EN: &[(&str, &str)] = &[
     ("Opacité", "Opacity"),
     ("Contour", "Outline"),
     (
-        "Remplit les coupes vides entre deux coupes contourées du segment actif",
-        "Fills the empty slices between two drawn slices of the active segment",
+        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)",
+        "Fills the empty slices between two drawn slices of the active segment, in the orientation of the active view (axial, coronal or sagittal)",
     ),
+    (
+        "Interpolation : {n} coupe(s) {orientation} complétée(s).",
+        "Interpolation: {n} {orientation} slice(s) filled.",
+    ),
+    ("axiales", "axial"),
+    ("coronales", "coronal"),
+    ("sagittales", "sagittal"),
     ("Interpoler entre les coupes", "Interpolate between slices"),
     ("Annuler (Ctrl+Z)", "Undo (Ctrl+Z)"),
     ("↶ Annuler", "↶ Undo"),
@@ -2039,6 +2067,8 @@ const EN: &[(&str, &str)] = &[
         "effective (biologically weighted)",
     ),
     ("écart de dose (ERROR)", "dose difference (ERROR)"),
+    ("effective", "effective"),
+    ("écart", "difference"),
     ("non précisé", "not stated"),
     (
         "Écart min {a} {u} · max {b} {u} · moy {c} {u}",
@@ -3137,6 +3167,12 @@ const EN: &[(&str, &str)] = &[
     ),
     ("Examen comparé", "Study compared"),
     ("Synchroniser ici", "Sync here"),
+    ("Synchroniser ici, ou délier", "Sync here, or unlink"),
+    (
+        "Choisir l'onglet (molette : suivant, précédent)",
+        "Choose the tab (wheel: next, previous)",
+    ),
+    ("Panneau", "Panel"),
     ("Délier", "Unlink"),
     (
         "Rompt les liens de la case active",
@@ -4602,6 +4638,33 @@ const DE: &[(&str, &str)] = &[
         "Freihand-ROI (um die Region herum ziehen)",
     ),
     ("Inverser", "Invertieren"),
+    ("Pixels nets", "Scharfe Pixel"),
+    (
+        "Image clé : série source indisponible.",
+        "Schlüsselbild: Quellserie nicht verfügbar.",
+    ),
+    (
+        "image en cours de calcul, réessayez",
+        "Bild wird noch berechnet, bitte erneut versuchen",
+    ),
+    (
+        "Image clé non créée : {e}",
+        "Schlüsselbild nicht erstellt: {e}",
+    ),
+    (
+        "Images clés reconstruites",
+        "Rekonstruierte Schlüsselbilder",
+    ),
+    ("image reconstruite", "rekonstruiertes Bild"),
+    (
+        "image reconstruite, épaisseur {mode} de {mm} mm",
+        "rekonstruiertes Bild, {mode}-Schicht von {mm} mm",
+    ),
+    ("capture de la vue", "Aufnahme der Ansicht"),
+    (
+        "Pixels nets : chaque pixel dessiné en carré, sans lissage entre pixels (images, TEP et dose ; retenu pour les prochaines sessions)",
+        "Scharfe Pixel: jedes Pixel als Quadrat gezeichnet, ohne Glättung zwischen den Pixeln (Bilder, PET und Dosis; für die nächsten Sitzungen gemerkt)",
+    ),
     ("Rotation 90°", "Um 90° drehen"),
     ("MPR", "MPR"),
     ("Miroir horizontal", "Horizontal spiegeln"),
@@ -4824,9 +4887,16 @@ const DE: &[(&str, &str)] = &[
     ("Opacité", "Deckkraft"),
     ("Contour", "Kontur"),
     (
-        "Remplit les coupes vides entre deux coupes contourées du segment actif",
-        "Füllt die leeren Schichten zwischen zwei gezeichneten Schichten des aktiven Segments",
+        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)",
+        "Füllt die leeren Schichten zwischen zwei gezeichneten Schichten des aktiven Segments, in der Ausrichtung der aktiven Ansicht (axial, koronal oder sagittal)",
     ),
+    (
+        "Interpolation : {n} coupe(s) {orientation} complétée(s).",
+        "Interpolation: {n} {orientation} Schicht(en) ergänzt.",
+    ),
+    ("axiales", "axiale"),
+    ("coronales", "koronale"),
+    ("sagittales", "sagittale"),
     (
         "Interpoler entre les coupes",
         "Zwischen Schichten interpolieren",
@@ -5611,6 +5681,8 @@ const DE: &[(&str, &str)] = &[
         "effektiv (biologisch gewichtet)",
     ),
     ("écart de dose (ERROR)", "Dosisabweichung (ERROR)"),
+    ("effective", "effektiv"),
+    ("écart", "Abweichung"),
     ("non précisé", "nicht angegeben"),
     (
         "Écart min {a} {u} · max {b} {u} · moy {c} {u}",
@@ -6766,6 +6838,15 @@ const DE: &[(&str, &str)] = &[
     ),
     ("Examen comparé", "Verglichene Untersuchung"),
     ("Synchroniser ici", "Hier synchronisieren"),
+    (
+        "Synchroniser ici, ou délier",
+        "Hier synchronisieren oder lösen",
+    ),
+    (
+        "Choisir l'onglet (molette : suivant, précédent)",
+        "Registerkarte wählen (Mausrad: nächste, vorherige)",
+    ),
+    ("Panneau", "Bereich"),
     ("Délier", "Lösen"),
     (
         "Rompt les liens de la case active",

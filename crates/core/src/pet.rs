@@ -134,6 +134,9 @@ pub struct PetInfo {
     pub earliest_acquisition: Option<f64>,
     pub ge_scan_time: Option<f64>,
     pub philips_suv_factor: Option<f64>,
+    /// Philips « Activity Concentration Scale Factor » (7053,1009): Bq/ml
+    /// per count of a `CNTS` series.
+    pub philips_activity_factor: Option<f64>,
     pub radiopharmaceutical: String,
 }
 
@@ -176,15 +179,71 @@ pub enum SuvUnavailable {
     TooLate(f64),
 }
 
-/// Value of the private element `element` (low byte) of the block that
-/// `creator` reserved in `group`, as in `0009,0010 = GEMS_PETD_01` → `0009,10xx`.
+/// Private elements `PetInfo` reads: (group, creator, element (low byte),
+/// VR), the VR their text is given back with once fetched.
+const PRIVATE_ELEMENTS: [(u16, &str, u16, &str); 3] = [
+    (0x0009, "GEMS_PETD_01", 0x0D, "DT"),
+    (0x7053, "Philips PET Private Group", 0x00, "DS"),
+    (0x7053, "Philips PET Private Group", 0x09, "DS"),
+];
+
+/// Tags of the private element `element` (low byte) in every block that
+/// `creator` reserved in `group`, as in `0009,0010 = GEMS_PETD_01` →
+/// `0009,10xx`.
+fn private_tags(raw: &DicomJson, group: u16, creator: &str, element: u16) -> Vec<Tag> {
+    (0x10u16..=0xFF)
+        .filter(|&block| {
+            raw.str(Tag(group, block))
+                .is_some_and(|reserved| reserved.trim() == creator)
+        })
+        .map(|block| Tag(group, (block << 8) | element))
+        .collect()
+}
+
+/// Text of a value sent as bytes (a private element of unknown VR comes as
+/// `UN`): trailing spaces and NULs removed; `None` when it is not text.
+pub fn bytes_text(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+    (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_owned())
+}
+
+/// Value of a private element: its `Value`, else the text of its
+/// `InlineBinary` (`UN`: a server that does not know the private VR).
 fn private_str(raw: &DicomJson, group: u16, creator: &str, element: u16) -> Option<String> {
-    (0x10u16..=0xFF).find_map(|block| {
-        let reserved = raw.str(Tag(group, block))?;
-        (reserved.trim() == creator)
-            .then(|| raw.str(Tag(group, (block << 8) | element)))
-            .flatten()
-    })
+    private_tags(raw, group, creator, element)
+        .into_iter()
+        .find_map(|tag| {
+            raw.str(tag)
+                .or_else(|| raw.inline_binary(tag).as_deref().and_then(bytes_text))
+        })
+}
+
+/// The private elements `PetInfo` reads that `raw` gives only by reference
+/// (`BulkDataURI`, as Orthanc sends a private element of unknown VR):
+/// `(tag, VR, URI)`, to fetch and put back with `set_private_text`.
+pub fn private_bulk_elements(raw: &DicomJson) -> Vec<(Tag, &'static str, String)> {
+    PRIVATE_ELEMENTS
+        .iter()
+        .flat_map(|&(group, creator, element, vr)| {
+            private_tags(raw, group, creator, element)
+                .into_iter()
+                .filter(|&tag| raw.str(tag).is_none())
+                .filter_map(move |tag| Some((tag, vr, raw.bulk_data_uri(tag)?.to_owned())))
+        })
+        .collect()
+}
+
+/// Puts the fetched bytes of private element `tag` into `raw` as text of
+/// `vr`; `false` when they are not text.
+pub fn set_private_text(raw: &mut DicomJson, tag: Tag, vr: &str, bytes: &[u8]) -> bool {
+    match bytes_text(bytes) {
+        Some(text) => {
+            raw.set_text(tag, vr, &text);
+            true
+        }
+        None => false,
+    }
 }
 
 fn private_f64(raw: &DicomJson, group: u16, creator: &str, element: u16) -> Option<f64> {
@@ -274,6 +333,8 @@ impl PetInfo {
                 .and_then(|dt| parse_dt(&dt)),
             philips_suv_factor: private_f64(raw, 0x7053, "Philips PET Private Group", 0x00)
                 .filter(|f| f.is_finite() && *f > 0.0),
+            philips_activity_factor: private_f64(raw, 0x7053, "Philips PET Private Group", 0x09)
+                .filter(|f| f.is_finite() && *f > 0.0),
             radiopharmaceutical: pharma
                 .str(tags::RADIOPHARMACEUTICAL)
                 .unwrap_or_default()
@@ -300,6 +361,16 @@ impl PetInfo {
         }
     }
 
+    /// What turns the modality values into Bq/ml: 1 for `BQML`, Philips'
+    /// activity concentration factor for `CNTS`; `None` otherwise.
+    pub fn bqml_factor(&self) -> Option<f64> {
+        match self.units {
+            PetUnits::BqMl => Some(1.0),
+            PetUnits::Counts => self.philips_activity_factor,
+            _ => None,
+        }
+    }
+
     /// Body-weight SUV factor, only when every input is present and plausible.
     pub fn suv_bw(&self) -> Result<SuvFactor, SuvUnavailable> {
         let identity = SuvFactor {
@@ -322,17 +393,20 @@ impl PetInfo {
         {
             return Err(SuvUnavailable::NotDecayCorrected);
         }
-        match &self.units {
-            PetUnits::BqMl => {}
+        // Bq/ml per modality value: 1, or Philips' activity concentration
+        // factor for counts without its SUV factor.
+        let bqml = match &self.units {
+            PetUnits::BqMl => 1.0,
             PetUnits::Counts => {
-                return self
-                    .philips_suv_factor
-                    .map(|factor| SuvFactor { factor, ..identity })
-                    .ok_or_else(|| SuvUnavailable::Units("CNTS".into()));
+                if let Some(factor) = self.philips_suv_factor {
+                    return Ok(SuvFactor { factor, ..identity });
+                }
+                self.philips_activity_factor
+                    .ok_or_else(|| SuvUnavailable::Units("CNTS".into()))?
             }
             PetUnits::Gml => unreachable!("handled above"),
             PetUnits::Other(u) => return Err(SuvUnavailable::Units(u.clone())),
-        }
+        };
         let weight = self.weight_kg.ok_or(SuvUnavailable::MissingWeight)?;
         if !(weight > 1.0 && weight <= 400.0) {
             return Err(SuvUnavailable::ImplausibleWeight(weight));
@@ -361,7 +435,7 @@ impl PetInfo {
             _ => dose * (-decay_s / half_life).exp2(),
         };
         Ok(SuvFactor {
-            factor: weight * 1000.0 / decayed_dose_bq,
+            factor: bqml * weight * 1000.0 / decayed_dose_bq,
             decay_s,
             decayed_dose_bq,
             reference,
@@ -405,6 +479,11 @@ impl PetScale {
             Ok(f) => PetScale {
                 unit: DisplayUnit::SuvBw,
                 factor: f.factor,
+            },
+            // Counts with Philips' activity concentration factor: in Bq/ml.
+            Err(_) if info.bqml_factor().is_some() => PetScale {
+                unit: DisplayUnit::BqMl,
+                factor: info.bqml_factor().unwrap_or(1.0),
             },
             Err(_) => PetScale {
                 unit: match &info.units {
@@ -696,6 +775,135 @@ mod tests {
         );
         let v = with(v, "70531000", json!({"vr": "DS", "Value": [0.000296]}));
         assert_eq!(info_of(v).suv_bw().unwrap().factor, 0.000296);
+    }
+
+    #[test]
+    fn private_elements_of_unknown_vr_are_read() {
+        let counts = |v: Value| {
+            let v = with(v, "00541001", json!({"vr": "CS", "Value": ["CNTS"]}));
+            with(
+                v,
+                "70530010",
+                json!({"vr": "LO", "Value": ["Philips PET Private Group"]}),
+            )
+        };
+        // Inline: the bytes of the DS text.
+        use base64::Engine;
+        let inline = base64::engine::general_purpose::STANDARD.encode(b"0.000296");
+        let v = with(
+            counts(seed_like()),
+            "70531000",
+            json!({"vr": "UN", "InlineBinary": inline}),
+        );
+        assert_eq!(info_of(v).suv_bw().unwrap().factor, 0.000296);
+        // By reference, as Orthanc sends them: listed, then put back.
+        let uri = |e: &str| format!("http://pacs/bulk/{e}");
+        let v = with(
+            counts(seed_like()),
+            "70531000",
+            json!({"vr": "UN", "BulkDataURI": uri("70531000")}),
+        );
+        let v = with(
+            v,
+            "70531009",
+            json!({"vr": "UN", "BulkDataURI": uri("70531009")}),
+        );
+        let mut raw = DicomJson::from_value(v).unwrap();
+        assert_eq!(
+            PetInfo::from_dataset(&raw, &[&raw]).suv_bw().unwrap_err(),
+            SuvUnavailable::Units("CNTS".into())
+        );
+        let wanted = private_bulk_elements(&raw);
+        assert_eq!(
+            wanted,
+            vec![
+                (Tag(0x7053, 0x1000), "DS", uri("70531000")),
+                (Tag(0x7053, 0x1009), "DS", uri("70531009")),
+            ]
+        );
+        assert!(set_private_text(
+            &mut raw,
+            Tag(0x7053, 0x1009),
+            "DS",
+            b"3.995183 "
+        ));
+        assert!(!set_private_text(
+            &mut raw,
+            Tag(0x7053, 0x1000),
+            "DS",
+            &[0x00, 0xFF, 0x01]
+        ));
+        let info = PetInfo::from_dataset(&raw, &[&raw]);
+        assert_eq!(info.philips_activity_factor, Some(3.995183));
+        assert_eq!(private_bulk_elements(&raw).len(), 1);
+        assert!(set_private_text(
+            &mut raw,
+            Tag(0x7053, 0x1000),
+            "DS",
+            b"0.000296\0"
+        ));
+        assert_eq!(
+            PetInfo::from_dataset(&raw, &[&raw])
+                .suv_bw()
+                .unwrap()
+                .factor,
+            0.000296
+        );
+        assert!(private_bulk_elements(&raw).is_empty());
+        // No creator: nothing asked.
+        let v = with(
+            seed_like(),
+            "70531000",
+            json!({"vr": "UN", "BulkDataURI": uri("70531000")}),
+        );
+        assert!(private_bulk_elements(&DicomJson::from_value(v).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn philips_counts_use_the_activity_concentration_factor() {
+        let bqml = info_of(seed_like()).suv_bw().unwrap();
+        let v = with(
+            seed_like(),
+            "00541001",
+            json!({"vr": "CS", "Value": ["CNTS"]}),
+        );
+        let v = with(
+            v,
+            "70530010",
+            json!({"vr": "LO", "Value": ["Philips PET Private Group"]}),
+        );
+        let v = with(v, "70531009", json!({"vr": "DS", "Value": [3.995183]}));
+        let info = info_of(v.clone());
+        assert_eq!(info.bqml_factor(), Some(3.995183));
+        // A count is 3.995183 Bq/ml: the SUV of the same series in BQML times it.
+        let f = info.suv_bw().unwrap();
+        assert!((f.factor - 3.995183 * bqml.factor).abs() < 1e-15);
+        assert_eq!(f.decayed_dose_bq, bqml.decayed_dose_bq);
+        // Without weight: no SUV, the values in Bq/ml.
+        let info = info_of(without(v.clone(), "00101030"));
+        assert_eq!(info.suv_bw().unwrap_err(), SuvUnavailable::MissingWeight);
+        let (scale, _) = PetScale::of(&info);
+        assert_eq!(
+            scale,
+            PetScale {
+                unit: DisplayUnit::BqMl,
+                factor: 3.995183
+            }
+        );
+        // The SUV factor (7053,1000) wins when both are given.
+        let v = with(v, "70531000", json!({"vr": "DS", "Value": [0.000296]}));
+        assert_eq!(info_of(v).suv_bw().unwrap().factor, 0.000296);
+        // Another creator's 1009 is not Philips'.
+        let other = with(
+            with(
+                seed_like(),
+                "00541001",
+                json!({"vr": "CS", "Value": ["CNTS"]}),
+            ),
+            "70531009",
+            json!({"vr": "DS", "Value": [3.995183]}),
+        );
+        assert_eq!(info_of(other).bqml_factor(), None);
     }
 
     #[test]

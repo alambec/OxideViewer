@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use leptos::prelude::*;
+use oxideviewer_core::geometry::{ImagePlane, Vec3};
 use oxideviewer_core::lung_rads::{Category, LungRadsConfig};
 use oxideviewer_core::questionnaire::Questionnaire;
-use oxideviewer_core::seg::Segment;
 use oxideviewer_core::seg::metrics::SegmentMetrics;
+use oxideviewer_core::seg::{InterpolationAxis, Segment};
 
 use crate::components::confirm_dialog::{ConfirmDialog, Confirmation};
 use crate::components::heatmap_settings::HeatmapSettings;
@@ -1073,17 +1074,22 @@ pub fn SegmentationPanel(
                         {display_settings(opacity, outline, "seg-opacity", "seg-outline")}
                         <button
                             data-testid="interpolate"
-                            title=move || tr("Remplit les coupes vides entre deux coupes contourées du segment actif")
+                            title=move || tr("Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)")
                             on:click=move |_| {
-                                let spacing = store
-                                    .get_untracked()
-                                    .and_then(|s| s.source_store().stack())
-                                    .and_then(Result::ok)
-                                    .and_then(|stack| stack.instances.first().and_then(|m| m.plane))
-                                    .map_or((1.0, 1.0), |p| (p.col_spacing, p.row_spacing));
-                                status.set(Some(match interpolate.interpolate(spacing) {
-                                    Ok(0) => Ok(tr("Interpolation : aucune coupe à compléter.").into()),
-                                    Ok(n) => Ok(trf("Interpolation : {n} coupe(s) complétée(s).", &[("n", n.to_string())])),
+                                let setup = store.get_untracked().and_then(|view| interpolation_setup(&view));
+                                let (spacing, preferred, native) = match setup {
+                                    Some(s) => (s.spacing, s.preferred, Some(s.native)),
+                                    None => ((1.0, 1.0, 1.0), None, None),
+                                };
+                                status.set(Some(match interpolate.interpolate_in(spacing, preferred) {
+                                    Ok((0, _)) => Ok(tr("Interpolation : aucune coupe à compléter.").into()),
+                                    Ok((n, axis)) => Ok(match native {
+                                        Some(native) => trf(
+                                            "Interpolation : {n} coupe(s) {orientation} complétée(s).",
+                                            &[("n", n.to_string()), ("orientation", orientation_of(axis.direction(&native)))],
+                                        ),
+                                        None => trf("Interpolation : {n} coupe(s) complétée(s).", &[("n", n.to_string())]),
+                                    }),
                                     Err(e) => Err(e),
                                 }));
                             }
@@ -1216,6 +1222,50 @@ pub fn SegmentationPanel(
             <StatusMessage status=status testid="seg-status" />
         </section>
     }
+}
+
+/// The grid an interpolation works on, from the active cell ([`interpolation_setup`]).
+struct InterpolationSetup {
+    /// Column, row and slice spacing in mm.
+    spacing: (f64, f64, f64),
+    /// The axis of the view's planes (`None` on an oblique plane).
+    preferred: Option<InterpolationAxis>,
+    /// The plane of the grid's images.
+    native: ImagePlane,
+}
+
+/// What « Interpoler entre les coupes » needs from the series of the active cell `view` (a
+/// native stack, or an MPR plane of one): the grid's column, row and slice spacing in mm, the
+/// axis of the view's planes in that grid (`None` on an oblique plane) and the plane of the
+/// grid's images.
+fn interpolation_setup(view: &SeriesStore) -> Option<InterpolationSetup> {
+    let stack = view.source_store().stack()?.ok()?;
+    let native = stack.plane(0)?;
+    let slice = crate::rtstruct::geometry_reference(&stack)
+        .spacing
+        .unwrap_or(1.0);
+    let spacing = (native.col_spacing, native.row_spacing, slice);
+    let view_normal = view.stack()?.ok()?.plane(0).map(|p| p.normal());
+    let preferred = view_normal.and_then(|n| InterpolationAxis::of_view(&native, n));
+    Some(InterpolationSetup {
+        spacing,
+        preferred,
+        native,
+    })
+}
+
+/// The orientation (« axiales », « coronales », « sagittales ») of planes that follow one
+/// another along `direction` (patient space, LPS): by its largest component.
+fn orientation_of(direction: Vec3) -> String {
+    let (x, y, z) = (direction.x.abs(), direction.y.abs(), direction.z.abs());
+    if z >= x && z >= y {
+        tr("axiales")
+    } else if y >= x {
+        tr("coronales")
+    } else {
+        tr("sagittales")
+    }
+    .to_owned()
 }
 
 #[cfg(test)]

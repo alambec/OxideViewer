@@ -26,6 +26,8 @@ pub struct RtStructContext {
     pub study_id: String,
     pub accession_number: String,
     pub series_number: i32,
+    /// Series Description (« Structures » if empty).
+    pub series_description: String,
     /// SOP Class UID of the referenced images (CT if empty).
     pub referenced_image_class: String,
 }
@@ -184,7 +186,13 @@ pub(crate) fn rtstruct_object(rt: &RtStruct, ctx: &RtStructContext) -> InMemDico
         text(tags::MODALITY, VR::CS, "RTSTRUCT"),
         lo(tags::MANUFACTURER, "OxideViewer"),
         text(tags::REFERRING_PHYSICIAN_NAME, VR::PN, ""),
-        lo(tags::SERIES_DESCRIPTION, "Structures"),
+        lo(
+            tags::SERIES_DESCRIPTION,
+            match ctx.series_description.as_str() {
+                "" => "Structures",
+                d => d,
+            },
+        ),
         text(tags::OPERATORS_NAME, VR::PN, ""),
         text(tags::PATIENT_NAME, VR::PN, &ctx.patient_name),
         lo(tags::PATIENT_ID, &ctx.patient_id),

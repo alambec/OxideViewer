@@ -24,6 +24,7 @@ use oxideviewer_core::pr::{
     display_inverted, overlay_labels, pr_camera, shutter_mask, shutter_rgb,
 };
 use oxideviewer_core::reference::{ImageRect, reference_line, reference_slab_lines};
+use oxideviewer_core::rtdose::DoseUnits;
 use oxideviewer_core::seg::paint::{fill_polygon, fill_rect, flood_fill, paint_segment};
 use oxideviewer_core::seg::{Labelmap, PaintContext, PaintMode, ThresholdRange};
 use oxideviewer_core::stack::{ImageStack, orientation_labels};
@@ -941,15 +942,31 @@ pub fn Viewport(
     };
     // The titles of the shown image's key image marks (by instance and frame,
     // `key_images::image_key`, whatever its slice).
+    // On an MPR plane, the marks of images made of that plane (and slab).
     let key_titles = {
         let mpr = store.mpr().is_some();
+        let base = store.source_store().series_uid().to_owned();
         Memo::new(move |_| -> Vec<KeyObjectTitle> {
-            let Some(key_images) = key_images.filter(|_| !mpr) else {
+            let Some(key_images) = key_images else {
                 return Vec::new();
             };
-            let Some(slice) = state.with(|s| s.slice) else {
+            let (Some(slice), slab) = state.with(|s| (s.slice, s.slab)) else {
                 return Vec::new();
             };
+            if mpr {
+                let plane = stack.with(|s| s.as_ref().and_then(|s| s.plane(slice)));
+                return plane
+                    .map(|plane| {
+                        let view = crate::key_images::DerivedView::Plane {
+                            plane,
+                            plane_name: String::new(),
+                            slab,
+                            centre: plane.position,
+                        };
+                        key_images.on_plane(&base, &view)
+                    })
+                    .unwrap_or_default();
+            }
             stack
                 .with(|s| s.as_ref().and_then(|s| image_key(s, slice)))
                 .map(|(sop, frame)| key_images.on_image(&sop, frame))
@@ -1371,12 +1388,21 @@ pub fn Viewport(
                 .map_or(Colormap::GreyInverted, |d| d.colormap)
         })
     };
+    // Images and their overlays interpolated between pixels, else drawn as squares
+    // (« Pixels nets », a preference of the user).
+    let smooth = {
+        let prefs = use_context::<crate::preferences::UserPreferences>();
+        Memo::new(move |_| prefs.is_none_or(|p| p.resolved.with(|r| r.smooth)))
+    };
     let draw_now: SendWrapper<Rc<dyn Fn()>> = {
         let store = store.clone();
         let renderer = renderer.clone();
         SendWrapper::new(Rc::new(move || {
             if gl_lost.try_get_untracked().unwrap_or(true) {
                 return;
+            }
+            if let Some(gl) = renderer.borrow_mut().as_mut() {
+                gl.set_smooth(smooth.try_get_untracked().unwrap_or(true));
             }
             let (w, h) = size.get_untracked();
             let Some(st) = state.try_get_untracked() else {
@@ -1522,6 +1548,7 @@ pub fn Viewport(
                 }
             }
             let gl = slot.as_mut().expect("renderer initialised");
+            gl.set_smooth(smooth.try_get_untracked().unwrap_or(true));
             let monochrome1 = meta
                 .pixel
                 .as_ref()
@@ -2008,6 +2035,7 @@ pub fn Viewport(
                 seg.outline().track();
                 seg.fraction_display().track();
             }
+            smooth.track();
             if frame_requested.get_value() {
                 return;
             }
@@ -2583,11 +2611,14 @@ pub fn Viewport(
             let slice = state.with_untracked(|s| s.slice)?;
             let (d, overlay) = dose_now.get_untracked()?;
             let point = to_image(offset);
-            let unit = overlay
-                .state
-                .ready()
-                .map(|v| v.info.units.label())
-                .unwrap_or_else(|| "Gy".into());
+            // The value in Gy, or mGy when chosen (a percentage follows it).
+            let (factor, unit) = match overlay.state.ready() {
+                Some(v) => {
+                    let u = d.shown_unit(Some(&v.info.units));
+                    (u.dose_factor(), u.dose_label(&v.info.units))
+                }
+                None => (1.0, "Gy".into()),
+            };
             let value = if own_dose.get_untracked() {
                 let frame = store.frame(slice)?;
                 if point.0 < 0.0 || point.1 < 0.0 {
@@ -2615,7 +2646,7 @@ pub fn Viewport(
                 return Some(format!(
                     "{} : {} {unit}{share}",
                     tr("Écart"),
-                    format_signed(value)
+                    format_signed(value * factor)
                 ));
             }
             let share = overlay
@@ -2624,7 +2655,11 @@ pub fn Viewport(
                 .filter(|r| r.gy > 0.0)
                 .map(|r| format!(" · {} %", format_percent_1(value * 100.0 / r.gy)))
                 .unwrap_or_default();
-            Some(format!("{} : {value:.2} {unit}{share}", tr("Dose")))
+            Some(format!(
+                "{} : {:.2} {unit}{share}",
+                tr("Dose"),
+                value * factor
+            ))
         }
     };
     // Heatmap values under the pointer: the fraction of each heatmap of the
@@ -3248,7 +3283,7 @@ pub fn Viewport(
         Some(match o.state.ready() {
             Some(v) => unit_label(&d, &v.info),
             None if d.unit == DoseUnitChoice::Percent => "%".into(),
-            None => "Gy".into(),
+            None => d.unit.dose_label(&DoseUnits::Gy),
         })
     };
     let dose_window_gy = move || dose_window_gy_signal.get();
@@ -3292,11 +3327,10 @@ pub fn Viewport(
         }
         let (volume, reference) = o.ready()?;
         let levels = display_thresholds(&d, reference.gy);
-        let unit = volume.info.units.label();
         let labels = if d.labels {
             levels
                 .iter()
-                .map(|(percent, _)| line_label(&d, *percent, reference.gy, &unit))
+                .map(|(percent, _)| line_label(&d, *percent, reference.gy, &volume.info.units))
                 .collect()
         } else {
             Vec::new()
@@ -3316,26 +3350,31 @@ pub fn Viewport(
         let Some((volume, reference)) = o.ready() else {
             return Vec::new();
         };
-        let unit = volume.info.units.label();
         display_thresholds(&d, reference.gy)
             .into_iter()
             .map(|(percent, _)| LegendRow {
                 percent,
                 color: line_color(&d, percent),
-                label: display_level_label(&d, percent, reference.gy, &unit),
+                label: display_level_label(&d, percent, reference.gy, &volume.info.units),
             })
             .collect()
     });
     let legend_reference = Signal::derive(move || -> Option<(String, String)> {
-        let (_, o) = dose_now.get()?;
+        let (d, o) = dose_now.get()?;
         let r = o.reference?;
-        let unit = o
+        let units = o
             .state
             .ready()
-            .map(|v| v.info.units.label())
-            .unwrap_or_else(|| "Gy".into());
+            .map_or(DoseUnits::Gy, |v| v.info.units.clone());
+        let unit = d.shown_unit(Some(&units));
         Some((
-            trf("Réf. {v} {u}", &[("v", dose_attr(r.gy)), ("u", unit)]),
+            trf(
+                "Réf. {v} {u}",
+                &[
+                    ("v", dose_attr(r.gy * unit.dose_factor())),
+                    ("u", unit.dose_label(&units)),
+                ],
+            ),
             source_text(&r.source),
         ))
     });
@@ -3343,6 +3382,12 @@ pub fn Viewport(
     // PET attributes for the tests, set on the node: an element takes at
     // most 26 attributes in the view macro.
     let viewport_ref = NodeRef::<html::Div>::new();
+    // Whether the image is interpolated (`data-smooth`), for the tests.
+    Effect::new(move |_| {
+        if let Some(node) = viewport_ref.get() {
+            let _ = node.set_attribute("data-smooth", &smooth.get().to_string());
+        }
+    });
     Effect::new(move |_| {
         let Some(node) = viewport_ref.get() else {
             return;

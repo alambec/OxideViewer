@@ -1176,6 +1176,13 @@ a.button.primary {
   cursor: grab;
 }
 
+/* A series that refers to the one above it (a SEG to its CT…): a step to the right per
+   level, with a rule on its left. */
+.series-card.nested {
+  margin-left: calc(var(--depth, 1) * 14px);
+  border-left: 3px solid var(--border);
+}
+
 .series-card:hover {
   border-color: var(--accent);
 }
@@ -2489,24 +2496,67 @@ button.icon.status-close:hover {
   border-bottom: 1px solid var(--panel-light);
 }
 
-/* Too narrow for every tab: they scroll sideways, over a thin bar. */
-.right-panel .tabs {
+/* The tabs are chosen in a menu: its button names the tab shown, the list opens under it. */
+.right-panel .tab-picker {
+  position: relative;
   flex: 1;
-  display: flex;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
 }
 
-.right-panel .tabs::-webkit-scrollbar {
-  height: 4px;
+.right-panel .tab-current {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: left;
 }
 
-.right-panel .tabs::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 2px;
+.right-panel .tab-current:hover {
+  background: var(--panel-light);
+}
+
+.right-panel .tab-current-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.right-panel .tab-current .chevron-icon {
+  flex: none;
+  transition: transform 0.15s;
+}
+
+.right-panel .tab-current[aria-expanded="true"] .chevron-icon {
+  transform: rotate(180deg);
+}
+
+.right-panel .tabs {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+}
+
+.right-panel .tabs[hidden] {
+  display: none;
 }
 
 .right-panel .panel-toggle {
@@ -2543,7 +2593,7 @@ button.icon.status-close:hover {
   height: 36px;
 }
 
-.right-panel.collapsed .tabs,
+.right-panel.collapsed .tab-picker,
 .right-panel.collapsed > :not(.panel-head) {
   display: none;
 }
@@ -2553,18 +2603,22 @@ button.icon.status-close:hover {
 }
 
 .right-panel .tabs button {
-  flex: 1 0 auto;
   white-space: nowrap;
   border: none;
-  border-radius: 0;
+  border-radius: 5px;
   background: transparent;
-  color: var(--text-dim);
-  padding: 8px;
+  color: var(--text);
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.right-panel .tabs button:hover {
+  background: var(--panel-light);
 }
 
 .right-panel .tabs button.active {
   color: var(--accent);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .right-panel .segmentation-panel {

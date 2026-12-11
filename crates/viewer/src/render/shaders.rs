@@ -45,6 +45,7 @@ uniform float u_lower;
 uniform float u_upper;
 uniform float u_band;              // ≥ 0: signed values, hidden where |v| ≤ u_band
 uniform vec4 u_clip;               // image rectangle in the quad's (u, v)
+uniform int u_fusion_smooth;       // 1: bilinear between grid points, 0: nearest point
 in vec2 v_uv;
 out vec4 color;
 
@@ -101,6 +102,10 @@ vec4 fill(ivec2 p, vec3 segment) {
 
 float fusion_value(vec2 uv) {
     ivec2 size = textureSize(u_fusion_values, 0);
+    if (u_fusion_smooth == 0) {
+        ivec2 n = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
+        return texelFetch(u_fusion_values, n, 0).r;
+    }
     vec2 t = uv * vec2(size) - 0.5;
     vec2 f = floor(t);
     vec2 a = t - f;

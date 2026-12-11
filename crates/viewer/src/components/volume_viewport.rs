@@ -90,6 +90,7 @@ use leptos::html;
 use leptos::prelude::*;
 use oxideviewer_core::colormap::Colormap;
 use oxideviewer_core::geometry::Vec3;
+use oxideviewer_core::rtdose::DoseUnits;
 use oxideviewer_core::volume::Volume;
 use oxideviewer_core::vrt::mask::{IndexBox, MASK_CHANNELS, MaskGrid, NativeGrid};
 use oxideviewer_core::vrt::{
@@ -2825,7 +2826,7 @@ pub fn VolumeViewport(
             dose_overlay.with(|o| match o.as_ref().and_then(|o| o.state.ready()) {
                 Some(v) => unit_label(d, &v.info),
                 None if d.unit == DoseUnitChoice::Percent => "%".into(),
-                None => "Gy".into(),
+                None => d.unit.dose_label(&DoseUnits::Gy),
             })
         })
     });
@@ -2840,29 +2841,35 @@ pub fn VolumeViewport(
                 let Some((volume, reference)) = o.as_ref().and_then(DoseOverlay::ready) else {
                     return Vec::new();
                 };
-                let unit = volume.info.units.label();
                 isosurface_levels(d, reference.gy)
                     .into_iter()
                     .map(|(percent, _)| LegendRow {
                         percent,
                         color: line_color(d, percent),
-                        label: display_level_label(d, percent, reference.gy, &unit),
+                        label: display_level_label(d, percent, reference.gy, &volume.info.units),
                     })
                     .collect()
             })
         })
     });
     let legend_reference = Signal::derive(move || -> Option<(String, String)> {
+        let chosen = dose.with(|d| d.as_ref().map(|d| d.unit))?;
         dose_overlay.with(|o| {
             let o = o.as_ref()?;
             let r = o.reference.as_ref()?;
-            let unit = o
+            let units = o
                 .state
                 .ready()
-                .map(|v| v.info.units.label())
-                .unwrap_or_else(|| "Gy".into());
+                .map_or(DoseUnits::Gy, |v| v.info.units.clone());
+            let unit = chosen.for_units(&units);
             Some((
-                trf("Réf. {v} {u}", &[("v", dose_attr(r.gy)), ("u", unit)]),
+                trf(
+                    "Réf. {v} {u}",
+                    &[
+                        ("v", dose_attr(r.gy * unit.dose_factor())),
+                        ("u", unit.dose_label(&units)),
+                    ],
+                ),
                 source_text(&r.source),
             ))
         })

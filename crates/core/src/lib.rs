@@ -4,6 +4,7 @@ pub mod ann;
 pub mod annotation;
 pub mod cache;
 pub mod camera;
+pub mod capture;
 pub mod colormap;
 pub mod comparison;
 pub mod depth;

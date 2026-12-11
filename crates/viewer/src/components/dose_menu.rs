@@ -27,7 +27,8 @@ use crate::components::viewport::ViewState;
 use crate::dose::{
     DoseDisplay, DoseMode, DoseOverlay, DoseStyle, DoseUnitChoice, DoseVolumeState, PlanState,
     add_level, dose_attr, dose_type_text, format_percent, format_signed, instance_label,
-    set_level_from_input, source_text, summation_text, wash_window_gy, window_pct_from_shown,
+    percent_of_shown, set_level_from_input, shown_of_dose, source_text, summation_text,
+    wash_window_gy, window_pct_from_shown,
 };
 use crate::fusion::voi_bounds;
 use crate::i18n::{tr, trf};
@@ -64,6 +65,9 @@ pub struct DoseControls {
     pub fusion: Memo<Option<(DoseDisplay, DoseOverlay)>>,
     /// The overlay of the cell's dose: volume, reference, instances, plan.
     pub overlay: Signal<Option<DoseOverlay>>,
+    /// The unit shown: the one chosen, Gy instead of mGy for a dose that
+    /// is not in Gy (`DoseUnitChoice::for_units`).
+    pub unit: Memo<DoseUnitChoice>,
     /// The dose's reference (Gy) once known.
     pub reference: Signal<Option<ReferenceDose>>,
     /// Window of the shown dose wash in Gy: the cell's (overlay) or the
@@ -109,21 +113,24 @@ impl DoseControls {
             let (d, _) = fusion.get()?;
             Some(wash_window_gy(&d, reference.get()?.gy))
         });
+        let unit = Memo::new(move |_| {
+            let chosen = dose.with(|d| d.as_ref().map_or(DoseUnitChoice::Gy, |d| d.unit));
+            now.with(|n| {
+                n.as_ref()
+                    .and_then(|(_, o)| o.state.ready())
+                    .map_or(chosen, |v| chosen.for_units(&v.info.units))
+            })
+        });
         let window = Signal::derive(move || -> Option<(f64, f64)> {
             let (lo, hi) = window_gy.get()?;
-            let unit = dose.with(|d| d.as_ref().map_or(DoseUnitChoice::Gy, |d| d.unit));
-            match unit {
-                DoseUnitChoice::Gy => Some((lo, hi)),
-                DoseUnitChoice::Percent => {
-                    let r = reference.get()?.gy;
-                    Some((lo * 100.0 / r, hi * 100.0 / r))
-                }
-            }
+            let unit = unit.get();
+            let r = reference.with(|r| r.as_ref().map(|r| r.gy));
+            Some((shown_of_dose(lo, unit, r)?, shown_of_dose(hi, unit, r)?))
         });
         let set_window = Callback::new(move |shown: (f64, f64)| {
-            let Some(d) = dose.get_untracked() else {
+            if dose.with_untracked(Option::is_none) {
                 return;
-            };
+            }
             let Some(r) = now
                 .get_untracked()
                 .and_then(|(_, o)| o.reference)
@@ -131,7 +138,7 @@ impl DoseControls {
             else {
                 return;
             };
-            let Some(pct) = window_pct_from_shown(shown, d.unit, r) else {
+            let Some(pct) = window_pct_from_shown(shown, unit.get_untracked(), r) else {
                 return;
             };
             if own_dose.get_untracked() {
@@ -156,6 +163,7 @@ impl DoseControls {
             now,
             fusion,
             overlay,
+            unit,
             reference,
             window_gy,
             window,
@@ -208,8 +216,19 @@ pub fn DosePanel(
     let applied = Memo::new(move |_| display.with(|d| d.as_ref().map(|d| d.dose_series.clone())));
     let mode = Memo::new(move |_| display.with(|d| d.as_ref().map(|d| d.mode)));
     let style = Memo::new(move |_| display.with(|d| d.as_ref().map(|d| d.style)));
-    let unit =
+    // The unit chosen (the selector) and the one shown (mGy only for a dose
+    // in Gy).
+    let chosen_unit =
         Memo::new(move |_| display.with(|d| d.as_ref().map_or(DoseUnitChoice::Gy, |d| d.unit)));
+    let unit = controls.unit;
+    // The shown dose is in Gy: mGy is offered.
+    let absolute = Memo::new(move |_| {
+        volume.with(|v| {
+            v.as_ref()
+                .and_then(DoseVolumeState::ready)
+                .is_none_or(|v| v.info.units.is_absolute())
+        })
+    });
     let colormap = Memo::new(move |_| display.with(|d| d.as_ref().map(|d| d.colormap)));
     let instance = Memo::new(move |_| display.with(|d| d.as_ref().map(|d| d.instance.clone())));
     let visible = Memo::new(move |_| display.with(|d| d.as_ref().is_some_and(|d| d.visible)));
@@ -231,18 +250,24 @@ pub fn DosePanel(
     let gy = move || reference.with(|r| r.as_ref().map(|r| r.gy));
     let unit_text = move || match unit.get() {
         DoseUnitChoice::Gy => "Gy",
+        DoseUnitChoice::MilliGy => "mGy",
         DoseUnitChoice::Percent => "%",
+    };
+    // The reference is a dose: in mGy when the doses are, else in Gy.
+    let reference_unit = move || match unit.get() {
+        DoseUnitChoice::MilliGy => DoseUnitChoice::MilliGy,
+        _ => DoseUnitChoice::Gy,
     };
     let window = move || window.get();
     let set_window = move |shown: (f64, f64)| on_window.run(shown);
     // A window given in % of the reference, in the unit shown.
-    let shown_of_pct = move |(lo, hi): (f64, f64)| match (unit.get_untracked(), gy()) {
-        (DoseUnitChoice::Percent, _) => Some((lo, hi)),
-        (DoseUnitChoice::Gy, Some(r)) => Some((r * lo / 100.0, r * hi / 100.0)),
-        (DoseUnitChoice::Gy, None) => None,
+    let shown_of_pct = move |(lo, hi): (f64, f64)| match (unit.get_untracked().factor(), gy()) {
+        (None, _) => Some((lo, hi)),
+        (Some(f), Some(r)) => Some((r * lo / 100.0 * f, r * hi / 100.0 * f)),
+        (Some(_), None) => None,
     };
-    let level_value = move |percent: f64| match (unit.get(), gy()) {
-        (DoseUnitChoice::Gy, Some(r)) => format!("{:.2}", r * percent / 100.0),
+    let level_value = move |percent: f64| match (unit.get().factor(), gy()) {
+        (Some(f), Some(r)) => format!("{:.2}", r * percent / 100.0 * f),
         _ => format_percent(percent),
     };
     // The dose's opacity: of the wash, and in 3D of the isosurfaces too.
@@ -418,11 +443,19 @@ pub fn DosePanel(
                                     <select
                                         data-testid="dose-unit"
                                         on:change=move |ev| {
-                                            let unit = if event_target_value(&ev) == "percent" { DoseUnitChoice::Percent } else { DoseUnitChoice::Gy };
-                                            edit(&|d| d.unit = unit);
+                                            if let Some(unit) = DoseUnitChoice::from_key(&event_target_value(&ev)) {
+                                                edit(&|d| {
+                                                    d.unit = unit;
+                                                    d.unit_auto = false;
+                                                });
+                                            }
                                         }
                                     >
                                         <option value="gy" prop:selected=move || unit.get() == DoseUnitChoice::Gy>"Gy"</option>
+                                        // A relative dose has no milligray.
+                                        {move || absolute.get().then(|| view! {
+                                            <option value="mgy" prop:selected=move || chosen_unit.get() == DoseUnitChoice::MilliGy>"mGy"</option>
+                                        })}
                                         <option value="percent" prop:selected=move || unit.get() == DoseUnitChoice::Percent>{tr("% de la référence")}</option>
                                     </select>
                                 </label>
@@ -434,16 +467,17 @@ pub fn DosePanel(
                                         min="0"
                                         data-testid="dose-reference"
                                         aria-label=tr("Dose de référence (Gy)")
-                                        prop:value=move || gy().map(dose_attr).unwrap_or_default()
+                                        prop:value=move || gy().map(|r| dose_attr(r * reference_unit().dose_factor())).unwrap_or_default()
                                         on:change=move |ev| {
                                             if let Ok(v) = event_target_value(&ev).parse::<f64>()
                                                 && v.is_finite() && v > 0.0
                                             {
-                                                edit(&|d| d.reference = Some(v));
+                                                let gy = v / reference_unit().dose_factor();
+                                                edit(&|d| d.reference = Some(gy));
                                             }
                                         }
                                     />
-                                    <span>"Gy"</span>
+                                    <span data-testid="dose-reference-unit">{move || if reference_unit() == DoseUnitChoice::MilliGy { "mGy" } else { "Gy" }}</span>
                                     <button
                                         type="button"
                                         class="pet-preset"
@@ -560,8 +594,8 @@ pub fn DosePanel(
                                                 min="0"
                                                 data-testid="dose-band"
                                                 aria-label=tr("Écart masqué")
-                                                prop:value=move || match (unit.get(), gy(), band_pct.get()) {
-                                                    (DoseUnitChoice::Gy, Some(r), Some(b)) => dose_attr(r * b / 100.0),
+                                                prop:value=move || match (unit.get().factor(), gy(), band_pct.get()) {
+                                                    (Some(f), Some(r), Some(b)) => dose_attr(r * b / 100.0 * f),
                                                     (_, _, Some(b)) => format_percent(b),
                                                     _ => String::new(),
                                                 }
@@ -569,10 +603,8 @@ pub fn DosePanel(
                                                     if let Ok(v) = event_target_value(&ev).parse::<f64>()
                                                         && v.is_finite() && v >= 0.0
                                                     {
-                                                        let pct = match (unit.get_untracked(), gy()) {
-                                                            (DoseUnitChoice::Gy, Some(r)) if r > 0.0 => v * 100.0 / r,
-                                                            (DoseUnitChoice::Gy, _) => return,
-                                                            (DoseUnitChoice::Percent, _) => v,
+                                                        let Some(pct) = percent_of_shown(v, unit.get_untracked(), gy().unwrap_or(0.0)) else {
+                                                            return;
                                                         };
                                                         edit(&|d| d.band_pct = pct);
                                                     }
@@ -677,8 +709,8 @@ pub fn DosePanel(
                                                 aria-label=tr("Nouveau niveau")
                                                 on:change=move |ev| {
                                                     if let Ok(v) = event_target_value(&ev).parse::<f64>() {
-                                                        let percent = match (unit.get_untracked(), gy()) {
-                                                            (DoseUnitChoice::Gy, Some(r)) if r > 0.0 => v * 100.0 / r,
+                                                        let percent = match (unit.get_untracked().factor(), gy()) {
+                                                            (Some(f), Some(r)) if r > 0.0 => v / f * 100.0 / r,
                                                             _ => v,
                                                         };
                                                         edit(&|d| { add_level(&mut d.levels, percent); });

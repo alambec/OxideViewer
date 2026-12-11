@@ -175,9 +175,17 @@ pub fn payloads_by_study(
         )));
         parts[i].2.push(a);
     }
-    for k in key_images {
+    for mut k in key_images {
         let own = Some(k.study_uid.trim().to_owned()).filter(|s| !s.is_empty());
         let i = index(place(own.or_else(|| study_of_series(&k.series_uid))));
+        // The file of an image made for a key image goes with the labelmaps, the record
+        // keeping its place.
+        if let Some(d) = k.derived.as_mut() {
+            d.blob = d.part10.as_ref().map(|file| {
+                parts[i].1.push(file.as_ref().clone());
+                parts[i].1.len() - 1
+            });
+        }
         parts[i].3.push(k);
     }
     open.iter()
@@ -213,6 +221,26 @@ impl DraftPayload {
     /// JSON of the record.
     pub fn to_meta(&self) -> String {
         serde_json::to_string(&self.record).unwrap_or_default()
+    }
+
+    /// The key images of the record, those made for key images with their file again (one
+    /// without a file was stored on the PACS before the draft).
+    pub fn key_images(&self) -> Vec<KeyImage> {
+        self.record
+            .key_images
+            .iter()
+            .map(|k| {
+                let mut k = k.clone();
+                if let Some(d) = k.derived.as_mut() {
+                    d.part10 = d
+                        .blob
+                        .and_then(|i| self.layers.get(i))
+                        .map(|file| std::sync::Arc::new(file.clone()));
+                    d.blob = None;
+                }
+                k
+            })
+            .collect()
     }
 
     pub fn from_parts(meta: &str, layers: Vec<Vec<u8>>) -> Result<DraftPayload, String> {

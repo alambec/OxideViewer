@@ -294,9 +294,11 @@ fn grid_offsets(offsets: &[f64], frames: u32) -> GridOffsets {
 
 /// Index of the instance to show among `infos`: those that make a grid
 /// first, then doses before dose errors (an error map is opened only when
-/// asked for, or when the series holds nothing else), then PLAN,
-/// MULTI_PLAN, FRACTION, the rest; at equal rank the newest (content date
-/// and time, then instance number).
+/// asked for, or when the series holds nothing else), then doses in Gy
+/// before relative ones (or of another unit: only a dose in Gy gets the
+/// plan's prescription as its reference), then PLAN, MULTI_PLAN, FRACTION,
+/// the rest; at equal rank the newest (content date and time, then
+/// instance number).
 pub fn choose_instance(infos: &[DoseInfo]) -> Option<usize> {
     infos
         .iter()
@@ -306,6 +308,7 @@ pub fn choose_instance(infos: &[DoseInfo]) -> Option<usize> {
                 .is_some()
                 .cmp(&b.grid_problem().is_some())
                 .then(a.dose_type.is_error().cmp(&b.dose_type.is_error()))
+                .then(b.units.is_absolute().cmp(&a.units.is_absolute()))
                 .then(a.summation.rank().cmp(&b.summation.rank()))
                 .then(
                     b.content
@@ -517,6 +520,45 @@ pub(crate) mod tests {
         assert_eq!(choose_instance(&list), Some(1));
         // A series of errors only opens its newest.
         assert_eq!(choose_instance(&[error("a", 1), error("b", 2)]), Some(1));
+    }
+
+    #[test]
+    fn a_dose_in_gy_is_chosen_before_a_relative_one() {
+        let dose = |sop: &str, units: &str, summation: &str, n: i32| {
+            info(
+                sop,
+                json!({
+                    "30040002": {"vr": "CS", "Value": [units]},
+                    "3004000A": {"vr": "CS", "Value": [summation]},
+                    "00200013": {"vr": "IS", "Value": [n]}
+                }),
+            )
+        };
+        // The relative dose is newer: the dose in Gy still comes first.
+        let list = [
+            dose("relative", "RELATIVE", "PLAN", 9),
+            dose("gy", "GY", "PLAN", 1),
+        ];
+        assert_eq!(choose_instance(&list), Some(1));
+        // Even a BEAM dose in Gy comes before a relative PLAN dose.
+        let list = [
+            dose("relative", "RELATIVE", "PLAN", 1),
+            dose("beam", "GY", "BEAM", 1),
+        ];
+        assert_eq!(choose_instance(&list), Some(1));
+        // Relative doses alone: the usual order.
+        let list = [
+            dose("beam", "RELATIVE", "BEAM", 1),
+            dose("plan", "RELATIVE", "PLAN", 1),
+        ];
+        assert_eq!(choose_instance(&list), Some(1));
+        // A dose error in Gy still comes after a relative dose.
+        let error = info(
+            "error",
+            json!({"30040002": {"vr": "CS", "Value": ["GY"]}, "30040004": {"vr": "CS", "Value": ["ERROR"]}}),
+        );
+        let list = [error, dose("relative", "RELATIVE", "PLAN", 1)];
+        assert_eq!(choose_instance(&list), Some(1));
     }
 
     #[test]

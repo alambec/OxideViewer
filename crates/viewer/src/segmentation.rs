@@ -13,9 +13,10 @@ use oxideviewer_core::lung_rads::Category;
 use crate::lung_rads::ReportedExtra;
 use oxideviewer_core::questionnaire::{Answers, Questionnaire};
 use oxideviewer_core::seg::{
-    BoxLabels, ChangeTracker, Code, Derivation, FULL_FRACTION, GridSpacing, History, Labelmap,
-    MorphOp, MorphOutcome, MorphRules, MorphSummary, PaintContext, Segment, SourceSegRef,
-    VoxelChange, interpolate_segment, interpolated_slices, next_stamp,
+    BoxLabels, ChangeTracker, Code, Derivation, FULL_FRACTION, GridSpacing, History,
+    InterpolationAxis, Labelmap, MorphOp, MorphOutcome, MorphRules, MorphSummary, PaintContext,
+    Segment, SourceSegRef, VoxelChange, choose_axis, interpolate_along, interpolated_planes,
+    next_stamp, occupied_planes, slices_changed_by,
 };
 use send_wrapper::SendWrapper;
 
@@ -1237,13 +1238,28 @@ impl SegmentationState {
     /// drawn (`spacing`: column and row spacing in mm), as one undoable edit.
     /// Returns the number of slices that received pixels.
     pub fn interpolate(&self, spacing: (f64, f64)) -> Result<usize, String> {
+        self.interpolate_in((spacing.0, spacing.1, 1.0), None)
+            .map(|(filled, _)| filled)
+    }
+
+    /// Interpolates the active segment between the planes where it was drawn, across the
+    /// grid axis `preferred` (that of the view the reader works in: a coronal MPR view of
+    /// an axial stack interpolates between coronal planes) when the segment has gaps across
+    /// it, else across the first axis that has some (`choose_axis`), as one undoable edit.
+    /// `spacing`: the grid's column, row and slice spacing in mm. Returns the number of
+    /// planes that received voxels and the axis used.
+    pub fn interpolate_in(
+        &self,
+        spacing: (f64, f64, f64),
+        preferred: Option<InterpolationAxis>,
+    ) -> Result<(usize, InterpolationAxis), String> {
         if !self.can_edit() {
             return Err("Le segment actif est masqué ou verrouillé.".into());
         }
         let settled = self.settle_fractions();
         let active = self.0.active.get_untracked();
-        let slices = interpolated_slices(&self.0.labelmap.borrow(), active);
-        if slices.is_empty() {
+        let axis = choose_axis(&self.0.labelmap.borrow(), active, preferred);
+        let Some(axis) = axis else {
             if settled {
                 // Nothing to interpolate, but the hidden voxels left: that
                 // change is over.
@@ -1253,7 +1269,15 @@ impl SegmentationState {
                 "Il faut le segment actif sur au moins deux coupes séparées par des coupes vides."
                     .into(),
             );
-        }
+        };
+        let (slices, targets, before) = {
+            let map = self.0.labelmap.borrow();
+            (
+                slices_changed_by(&map, active, axis),
+                interpolated_planes(&map, active, axis),
+                occupied_planes(&map, active, axis),
+            )
+        };
         let locked = self.locked();
         let ctx = PaintContext {
             active,
@@ -1265,26 +1289,18 @@ impl SegmentationState {
             .history
             .borrow_mut()
             .begin_slices(&slices, &self.0.labelmap.borrow());
-        let before: Vec<bool> = {
-            let map = self.0.labelmap.borrow();
-            slices.iter().map(|&k| map.slice_has(active, k)).collect()
-        };
         self.drop_fractions();
-        interpolate_segment(&mut self.0.labelmap.borrow_mut(), spacing, &ctx);
+        interpolate_along(&mut self.0.labelmap.borrow_mut(), axis, spacing, &ctx);
         let filled = {
-            let map = self.0.labelmap.borrow();
-            slices
-                .iter()
-                .zip(before)
-                .filter(|&(&k, had)| !had && map.slice_has(active, k))
-                .count()
+            let after = occupied_planes(&self.0.labelmap.borrow(), active, axis);
+            targets.iter().filter(|&&i| !before[i] && after[i]).count()
         };
         self.0
             .history
             .borrow_mut()
             .commit(&self.0.labelmap.borrow());
         self.changed();
-        Ok(filled)
+        Ok((filled, axis))
     }
 
     /// The refinement tool a worker is computing for, if any. Tracked.

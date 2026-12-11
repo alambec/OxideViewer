@@ -222,6 +222,8 @@ pub enum ToolIcon {
     Polyline,
     Reset,
     Invert,
+    /// « Pixels nets »: pixels drawn as squares, without smoothing.
+    SharpPixels,
     /// Window presets (« Fenêtres CT »): three bars, from outlined to filled — a grey scale.
     WindowPresets,
     Rotate,
@@ -332,6 +334,16 @@ pub fn tool_icon(icon: ToolIcon) -> impl IntoView {
         ToolIcon::Invert => view! {
             <rect x="4" y="4" width="16" height="16" rx="2" />
             <path d="M20 4v14a2 2 0 0 1-2 2H4z" fill="currentColor" />
+        }
+        .into_any(),
+        ToolIcon::SharpPixels => view! {
+            <rect x="4" y="4" width="16" height="16" rx="1" />
+            <path d="M4 9.33h16M4 14.67h16M9.33 4v16M14.67 4v16" />
+            <rect x="4" y="4" width="5.33" height="5.33" fill="currentColor" stroke="none" />
+            <rect x="14.67" y="4" width="5.33" height="5.33" fill="currentColor" stroke="none" />
+            <rect x="9.33" y="9.33" width="5.33" height="5.33" fill="currentColor" stroke="none" />
+            <rect x="4" y="14.67" width="5.33" height="5.33" fill="currentColor" stroke="none" />
+            <rect x="14.67" y="14.67" width="5.33" height="5.33" fill="currentColor" stroke="none" />
         }
         .into_any(),
         ToolIcon::WindowPresets => view! {

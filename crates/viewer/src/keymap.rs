@@ -170,7 +170,7 @@ impl KeyAction {
             PlanesMinus => "Tourner les plans MPR de −5°",
             PlanesPlus => "Tourner les plans MPR de +5°",
             Open3d => "Rendu 3D",
-            SyncHere => "Synchroniser ici",
+            SyncHere => "Synchroniser ici, ou délier",
             KeyImage => "Image clé",
             DeleteMeasurement => "Supprimer la mesure choisie",
             Cine => "Ciné",

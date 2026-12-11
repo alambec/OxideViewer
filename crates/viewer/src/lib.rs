@@ -53,6 +53,7 @@ pub mod seg_refine;
 pub mod seg_source;
 pub mod segment_metrics;
 pub mod segmentation;
+pub mod series_tree;
 pub mod shortcuts;
 pub mod sr_documents;
 pub mod sr_links;

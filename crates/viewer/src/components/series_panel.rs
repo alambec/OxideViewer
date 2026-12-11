@@ -12,8 +12,11 @@
 //! what is drawn over them: fused PET, dose, SEG, RT structures, plan,
 //! presentation state, annotations) have a light outline, in the accent
 //! colour for those of the active viewport.
+//! A series that refers to another one (a SEG to its CT, RT structures to their CT, a plan to
+//! its structures, a dose to its plan, a presentation state, key images or a report to their
+//! images) is listed under it, a step to the right (`series_tree`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use leptos::html;
 use leptos::prelude::*;
@@ -72,6 +75,10 @@ pub fn shown_series<'a>(
     }
     shown
 }
+
+/// The deepest step a card is moved to the right (a dose under its plan, under its
+/// structures, under their CT is 3).
+const MAX_DEPTH_SHOWN: usize = 4;
 
 /// Thumbnail side, in CSS pixels.
 const THUMBNAIL_PX: u32 = 96;
@@ -384,6 +391,8 @@ fn SeriesCard(
     presentations: PresentationStates,
     seg_loads: SegLoads,
     shown: Signal<BTreeMap<String, ShownIn>>,
+    /// How many steps it is under the series it refers to (0: at the top level).
+    depth: Signal<usize>,
 ) -> impl IntoView {
     let s = series;
     // Its own study: every request of the card (thumbnail, stack) goes there.
@@ -606,6 +615,21 @@ fn SeriesCard(
         let uid = uid.clone();
         Memo::new(move |_| shown.with(|m| m.get(&uid).copied()))
     };
+    // Its step under the series it refers to (`nested`, `data-depth`, `--depth`), set on the
+    // node: the view macro takes no more attributes on this element.
+    let card_ref = NodeRef::<html::Li>::new();
+    Effect::new(move |_| {
+        let depth = depth.get();
+        let Some(li) = card_ref.get() else {
+            return;
+        };
+        let _ = li.class_list().toggle_with_force("nested", depth > 0);
+        let _ = li.set_attribute("data-depth", &depth.to_string());
+        let el: &web_sys::HtmlElement = &li;
+        let _ = el
+            .style()
+            .set_property("--depth", &depth.min(MAX_DEPTH_SHOWN).to_string());
+    });
     view! {
         <li
             class="series-card"
@@ -619,6 +643,7 @@ fn SeriesCard(
             }
             data-testid="series-card"
             data-series-uid=uid
+            node_ref=card_ref
             data-displayable=move || displayable().to_string()
             // A SEG or an ANN is dropped on the cell that shows its series,
             // a KO on any cell (read into the list, the cell unchanged).
@@ -854,7 +879,79 @@ pub fn SeriesPanel(
             "Replier le panneau"
         })
     };
+    // What each series refers to (child → parent), read by QIDO once per series
+    // (`series_tree::reference_fields`), and the list in the tree's order with each card's depth.
+    let parents = RwSignal::new(HashMap::<String, String>::new());
+    let asked = StoredValue::new(HashSet::<String>::new());
+    let client = expect_context::<DicomWebClient>();
+    Effect::new(move |_| {
+        let list = series.get();
+        for s in &list {
+            let Some(fields) = crate::series_tree::reference_fields(&s.modality) else {
+                continue;
+            };
+            if asked.try_update_value(|a| a.insert(s.series_uid.clone())) != Some(true) {
+                continue;
+            }
+            let in_study: HashSet<String> = list
+                .iter()
+                .filter(|o| o.study_uid == s.study_uid && o.series_uid != s.series_uid)
+                .map(|o| o.series_uid.clone())
+                .collect();
+            let (client, s) = (client.clone(), s.clone());
+            leptos::task::spawn_local(async move {
+                use crate::series_tree::{Reference, reference_of};
+                let Ok(instances) = client
+                    .search_instances(&s.study_uid, &s.series_uid, fields)
+                    .await
+                else {
+                    return;
+                };
+                let found = instances
+                    .iter()
+                    .find_map(|i| reference_of(&s.modality, &i.raw, |u| in_study.contains(u)));
+                let parent = match found {
+                    Some(Reference::Series(uid)) => Some(uid),
+                    Some(Reference::Instance(sop)) => client
+                        .find_instance(&s.study_uid, &sop)
+                        .await
+                        .ok()
+                        .flatten()
+                        .map(|l| l.series_uid)
+                        .filter(|uid| *uid != s.series_uid),
+                    None => None,
+                };
+                if let Some(parent) = parent {
+                    parents.try_update(|m| {
+                        m.insert(s.series_uid.clone(), parent);
+                    });
+                }
+            });
+        }
+    });
+    let nested = Memo::new(move |_| {
+        let list = series.get();
+        parents.with(|p| {
+            crate::series_tree::nest(&list, p)
+                .into_iter()
+                .map(|(i, depth)| (list[i].clone(), depth))
+                .collect::<Vec<_>>()
+        })
+    });
+    let ordered =
+        Signal::derive(move || nested.get().into_iter().map(|(s, _)| s).collect::<Vec<_>>());
+    let depths = Memo::new(move |_| {
+        nested.with(|n| {
+            n.iter()
+                .map(|(s, d)| (s.series_uid.clone(), *d))
+                .collect::<HashMap<_, _>>()
+        })
+    });
     let card = move |s: SeriesSummary| {
+        let depth = {
+            let uid = s.series_uid.clone();
+            Signal::derive(move || depths.with(|d| d.get(&uid).copied().unwrap_or(0)))
+        };
         view! {
             <SeriesCard
                 series=s
@@ -867,6 +964,7 @@ pub fn SeriesPanel(
                 presentations=presentations
                 seg_loads=seg_loads
                 shown=shown
+                depth=depth
             />
         }
     };
@@ -892,14 +990,14 @@ pub fn SeriesPanel(
         if several.get() {
             view! {
                 <For each=move || uids.get() key=|uid| uid.clone() let:uid>
-                    <StudySection uid=uid series=series unfolded=unfolded card=card />
+                    <StudySection uid=uid series=ordered unfolded=unfolded card=card />
                 </For>
             }
             .into_any()
         } else {
             view! {
                 <ul>
-                    <For each=move || series.get() key=|s| s.series_uid.clone() let:s>
+                    <For each=move || ordered.get() key=|s| s.series_uid.clone() let:s>
                         {card(s)}
                     </For>
                 </ul>

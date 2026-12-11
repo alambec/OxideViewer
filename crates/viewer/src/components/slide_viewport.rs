@@ -244,6 +244,11 @@ pub fn SlideViewport(
 
     // Draws the current state; runs in a requestAnimationFrame callback, so
     // it reads everything untracked.
+    // Tiles interpolated between pixels, else drawn as squares (« Pixels nets »).
+    let smooth = {
+        let prefs = use_context::<crate::preferences::UserPreferences>();
+        Memo::new(move |_| prefs.is_none_or(|p| p.resolved.with(|r| r.smooth)))
+    };
     let draw_now: SendWrapper<Rc<dyn Fn()>> = {
         let store = store.clone();
         let renderer = renderer.clone();
@@ -350,6 +355,7 @@ pub fn SlideViewport(
                 gl.set_texture_budget(budget);
             }
             gl.resize(w, h);
+            gl.set_smooth(smooth.try_get_untracked().unwrap_or(true));
             match gl.draw_tiles(&tiles, &camera, view, &voi, st.invert, p.background) {
                 Ok(()) => {
                     let drawn = !tiles.is_empty();
@@ -416,6 +422,7 @@ pub fn SlideViewport(
             slide.track();
             canvas_ref.track();
             gl_lost.track();
+            smooth.track();
             if frame_requested.get_value() {
                 return;
             }

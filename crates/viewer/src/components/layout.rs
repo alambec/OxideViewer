@@ -23,9 +23,10 @@ impl Layout {
 }
 
 /// Layouts offered in the toolbar.
-pub const LAYOUT_PRESETS: [Layout; 6] = [
+pub const LAYOUT_PRESETS: [Layout; 7] = [
     Layout::new(1, 1),
     Layout::new(1, 2),
+    Layout::new(1, 3),
     Layout::new(2, 1),
     Layout::new(2, 2),
     Layout::new(2, 3),
@@ -81,5 +82,9 @@ mod tests {
         assert!(LAYOUT_PRESETS.iter().all(|l| l.cells() <= MAX_CELLS));
         assert_eq!(Layout::new(2, 3).cells(), 6);
         assert_eq!(Layout::new(2, 3).label(), "2x3");
+        // One row of three (also the MPR's), and one of two second: what `LAYOUT_PRESETS[1]`
+        // gives a report beside an image.
+        assert!(LAYOUT_PRESETS.contains(&Layout::new(1, 3)));
+        assert_eq!(LAYOUT_PRESETS[1], Layout::new(1, 2));
     }
 }

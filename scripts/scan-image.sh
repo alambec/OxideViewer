@@ -26,7 +26,8 @@ if [[ -z "$trivy" ]]; then
     dir=$(mktemp -d)
     trap 'rm -rf "$dir"' EXIT
     archive="$dir/trivy.tar.gz"
-    curl -fsSL -o "$archive" \
+    # Retried as the Dockerfile's downloads: a timed-out download (curl exit 28) failed a release.
+    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 -o "$archive" \
         "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
     echo "${TRIVY_SHA256}  $archive" | sha256sum -c --quiet -
     tar -xzf "$archive" -C "$dir" trivy

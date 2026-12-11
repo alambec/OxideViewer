@@ -6,13 +6,16 @@
 //! badge of a cell looks the shown instance up ([`image_key`]), so it stays
 //! right whatever the order of the stack (localizers set apart, another
 //! sort). What may be marked is decided by [`markable`] (pure): a native
-//! image, not an MPR plane, a slide, a 3D view or a document.
+//! image; an MPR plane (straight, oblique or a slab), a 3D view or a slide
+//! too, as an image made of what the cell shows ([`DerivedImage`], written
+//! by `core::capture` with the KOS); never a document or a video.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use dicom_dictionary_std::tags;
 use leptos::prelude::*;
+use oxideviewer_core::geometry::{ImagePlane, Vec3};
 use oxideviewer_core::kos::{KeyImageRef, KeyObjectTitle, KosDocument, KosOptions, encode_kos};
 use oxideviewer_core::mpr::{Slab, SlabMode};
 use oxideviewer_core::pr::PresentationSummary;
@@ -75,6 +78,72 @@ pub struct KeyImage {
     pub source: Option<KoSource>,
     /// Read back from a KOS without a place in the study: listed, no jump.
     pub unplaced: Option<Unplaced>,
+    /// An image made of what the cell showed (an MPR plane, a 3D view, a slide), stored
+    /// with the KOS; its instance (`sop_uid`…) is that image's.
+    pub derived: Option<DerivedImage>,
+}
+
+/// An image made for a key image of a view no stored instance holds (`core::capture`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DerivedImage {
+    /// The series it was made of (the base of an MPR, the series of a 3D view or a slide):
+    /// its patient and study are the image's.
+    pub source_series: String,
+    pub view: DerivedView,
+    /// The Part 10 file, until stored; the draft keeps it apart from its record.
+    #[serde(skip)]
+    pub part10: Option<Arc<Vec<u8>>>,
+    /// Where the draft keeps `part10` (index of its blobs), when the record is written.
+    pub blob: Option<usize>,
+}
+
+impl PartialEq for DerivedImage {
+    /// The same image made of the same view (the bytes are not compared).
+    fn eq(&self, other: &Self) -> bool {
+        self.source_series == other.source_series && self.view == other.view
+    }
+}
+
+/// What a derived image shows.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub enum DerivedView {
+    /// An MPR plane of `source_series`: its image plane and slab, and the name of its
+    /// orientation (`Axial`…): what the badge and the jump find it by.
+    Plane {
+        plane: ImagePlane,
+        plane_name: String,
+        slab: Option<Slab>,
+        /// Centre of the image (patient space): where the jump puts the crosshair.
+        centre: Vec3,
+    },
+    /// The pixels of a 3D view or of a slide.
+    #[default]
+    Capture,
+}
+
+impl DerivedView {
+    /// Whether `self` and `other` are the same MPR plane (within a hundredth of a mm and of
+    /// a degree's sine) with the same slab: marking it again unmarks it.
+    pub fn same_plane(&self, other: &DerivedView) -> bool {
+        match (self, other) {
+            (
+                DerivedView::Plane {
+                    plane: a, slab: sa, ..
+                },
+                DerivedView::Plane {
+                    plane: b, slab: sb, ..
+                },
+            ) => {
+                let close = |u: Vec3, v: Vec3, eps: f64| (u - v).norm() < eps;
+                close(a.position, b.position, 0.01)
+                    && close(a.row_cosines, b.row_cosines, 1e-4)
+                    && close(a.col_cosines, b.col_cosines, 1e-4)
+                    && sa == sb
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Why a key image read back from a KOS is on no image of the study
@@ -98,9 +167,19 @@ impl Unplaced {
 }
 
 impl KeyImage {
-    /// Whether `other` is the same mark: same instance, frame and title.
+    /// Whether `other` is the same mark: same instance, frame and title; for two images made
+    /// of MPR planes, the same plane of the same series ([`DerivedView::same_plane`]) and title.
     pub fn same_mark(&self, other: &KeyImage) -> bool {
-        self.sop_uid == other.sop_uid && self.frame == other.frame && self.title == other.title
+        if let (Some(a), Some(b)) = (&self.derived, &other.derived)
+            && a.source_series == b.source_series
+            && a.view.same_plane(&b.view)
+        {
+            return self.title == other.title;
+        }
+        !self.sop_uid.is_empty()
+            && self.sop_uid == other.sop_uid
+            && self.frame == other.frame
+            && self.title == other.title
     }
 
     /// Its identity as a key: (`sop_uid`, `frame`, `title`).
@@ -142,19 +221,28 @@ impl KeyImage {
 
 /// The note of an image marked on `slab`.
 pub fn slab_note(slab: &Slab) -> String {
-    let mode = match slab.mode {
-        SlabMode::Mip => "MIP",
-        SlabMode::MinIp => "MinIP",
-        SlabMode::Mean => tr("moyenne"),
-    };
-    let mm = format!("{:.1}", slab.thickness_mm);
     trf(
         "image centrale d'une épaisseur {mode} de {mm} mm",
         &[
-            ("mode", mode.to_owned()),
-            ("mm", mm.strip_suffix(".0").unwrap_or(&mm).to_owned()),
+            ("mode", slab_mode_label(slab).to_owned()),
+            ("mm", thickness_label(slab)),
         ],
     )
+}
+
+/// « MIP », « MinIP » or « moyenne ».
+pub fn slab_mode_label(slab: &Slab) -> &'static str {
+    match slab.mode {
+        SlabMode::Mip => "MIP",
+        SlabMode::MinIp => "MinIP",
+        SlabMode::Mean => tr("moyenne"),
+    }
+}
+
+/// The thickness of `slab` in mm, one decimal unless whole (« 10 », « 2.5 »).
+pub fn thickness_label(slab: &Slab) -> String {
+    let mm = format!("{:.1}", slab.thickness_mm);
+    mm.strip_suffix(".0").unwrap_or(&mm).to_owned()
 }
 
 /// The label of a title: the offered ones in the interface language, the
@@ -225,12 +313,6 @@ pub fn image_key(stack: &ImageStack, slice: usize) -> Option<(String, Option<u32
 pub enum Refusal {
     /// No image shown (empty cell, stack not loaded yet).
     NoImage,
-    /// An MPR plane, straight or oblique: not an image of the PACS.
-    Reconstructed,
-    /// A whole slide: a KOS cannot say which region.
-    Slide,
-    /// A 3D view.
-    Volume,
     /// A report or a document.
     Document,
     /// A video (BF-13): a KOS references images.
@@ -242,9 +324,6 @@ impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
             Refusal::NoImage => tr("Image clé : aucune image affichée."),
-            Refusal::Reconstructed => tr("Image reconstruite : marquez une coupe native."),
-            Refusal::Slide => tr("Image clé indisponible sur une lame entière."),
-            Refusal::Volume => tr("Vue 3D : marquez une coupe native."),
             Refusal::Document => tr("Image clé : aucune image dans un rapport ou un document."),
             Refusal::Video => tr("Image clé indisponible sur une vidéo."),
         }
@@ -256,14 +335,26 @@ impl Refusal {
 pub struct Shown<'a> {
     pub stack: &'a ImageStack,
     pub slice: Option<usize>,
-    /// The cell shows an MPR plane (a virtual store).
-    pub mpr: bool,
-    /// The cell shows a whole slide.
-    pub slide: bool,
+    pub view: ShownView<'a>,
     /// The slab the cell shows (only one of at least two images).
     pub slab: Option<Slab>,
     /// The presentation state the cell applies, if any.
     pub presentation: Option<&'a PresentationSummary>,
+}
+
+/// What kind of view a cell of images shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShownView<'a> {
+    /// The images of a series: its instances are marked.
+    Native,
+    /// An MPR plane (straight, oblique, or a slab) of `base_series`, oriented as
+    /// `plane_name`: an image is made of it.
+    Mpr {
+        base_series: &'a str,
+        plane_name: &'a str,
+    },
+    /// A 3D view or a whole slide of `source_series`: its pixels are captured.
+    Capture { source_series: &'a str },
 }
 
 /// The key image the cell would mark (decision 3), id 0 and title « Of
@@ -271,11 +362,50 @@ pub struct Shown<'a> {
 /// the central image is marked, with its note; the cell's PR goes with the
 /// image when it references it (decision 5).
 pub fn markable(shown: &Shown) -> Result<KeyImage, Refusal> {
-    if shown.slide {
-        return Err(Refusal::Slide);
-    }
-    if shown.mpr {
-        return Err(Refusal::Reconstructed);
+    match shown.view {
+        ShownView::Native => {}
+        ShownView::Capture { source_series } => {
+            let meta = shown
+                .slice
+                .and_then(|s| shown.stack.frames.get(s).map(|f| f.instance))
+                .and_then(|i| shown.stack.instances.get(i))
+                .or_else(|| shown.stack.instances.first())
+                .ok_or(Refusal::NoImage)?;
+            return Ok(derived_candidate(
+                meta,
+                source_series,
+                DerivedView::Capture,
+                None,
+            ));
+        }
+        ShownView::Mpr {
+            base_series,
+            plane_name,
+        } => {
+            let slice = shown.slice.ok_or(Refusal::NoImage)?;
+            let plane = shown.stack.plane(slice).ok_or(Refusal::NoImage)?;
+            let meta = shown.stack.instances.first().ok_or(Refusal::NoImage)?;
+            let (cols, rows) = shown
+                .stack
+                .meta(slice)
+                .pixel
+                .as_ref()
+                .map_or((1, 1), |p| (p.columns, p.rows));
+            let centre =
+                plane.pixel_to_world((f64::from(cols) - 1.0) / 2.0, (f64::from(rows) - 1.0) / 2.0);
+            let view = DerivedView::Plane {
+                plane,
+                plane_name: plane_name.to_owned(),
+                slab: shown.slab,
+                centre,
+            };
+            return Ok(derived_candidate(
+                meta,
+                base_series,
+                view,
+                Some((slice, shown.stack.len())),
+            ));
+        }
     }
     let slice = shown.slice.ok_or(Refusal::NoImage)?;
     let (sop_uid, frame) = image_key(shown.stack, slice).ok_or(Refusal::NoImage)?;
@@ -314,7 +444,165 @@ pub fn markable(shown: &Shown) -> Result<KeyImage, Refusal> {
         presentation,
         source: None,
         unplaced: None,
+        derived: None,
     })
+}
+
+/// The series of the images made for key images, as the list names it.
+pub const DERIVED_SERIES_DESCRIPTION: &str = "Images clés reconstruites";
+
+/// A key image to make of a view of `source_series` (whose study and patient are those of
+/// `meta`): no instance yet (`sop_uid` empty, [`DerivedImage::part10`] none) until
+/// [`KeyImageStore::toggle`]'s caller encodes it.
+fn derived_candidate(
+    meta: &InstanceMeta,
+    source_series: &str,
+    view: DerivedView,
+    slice: Option<(usize, usize)>,
+) -> KeyImage {
+    KeyImage {
+        id: 0,
+        title: KeyObjectTitle::default(),
+        study_uid: meta.study_uid.clone(),
+        series_number: Some(oxideviewer_core::capture::CAPTURE_SERIES_NUMBER),
+        series_description: tr(DERIVED_SERIES_DESCRIPTION).to_owned(),
+        slice: slice.map(|(s, _)| s),
+        slices: slice.map(|(_, n)| n),
+        derived: Some(DerivedImage {
+            source_series: source_series.to_owned(),
+            view,
+            part10: None,
+            blob: None,
+        }),
+        ..KeyImage::default()
+    }
+}
+
+/// What a derived image says it shows (Derivation Description, in the file: French as the
+/// other texts the viewer writes): « MPR coronal oblique de la série 1, MIP 10 mm ».
+pub fn plane_derivation(
+    plane_name: &str,
+    oblique: bool,
+    series_number: Option<i32>,
+    slab: Option<&Slab>,
+) -> String {
+    let orientation = match plane_name {
+        "Axial" => "axial",
+        "Coronal" => "coronal",
+        "Sagittal" => "sagittal",
+        other => other,
+    };
+    let mut text = format!("MPR {orientation}");
+    if oblique {
+        text.push_str(" oblique");
+    }
+    if let Some(n) = series_number {
+        text.push_str(&format!(" de la série {n}"));
+    }
+    if let Some(slab) = slab {
+        let mode = match slab.mode {
+            SlabMode::Mip => "MIP",
+            SlabMode::MinIp => "MinIP",
+            SlabMode::Mean => "moyenne",
+        };
+        let mm = format!("{:.1}", slab.thickness_mm);
+        text.push_str(&format!(
+            ", {mode} {} mm",
+            mm.strip_suffix(".0").unwrap_or(&mm)
+        ));
+    }
+    text
+}
+
+/// Makes the image of `candidate`, a key image of an MPR plane ([`markable`]), of `values`
+/// (`cols × rows` modality values of the plane shown, `window` the window shown), in the study
+/// of `source` (an instance of the plane's base series) and the series `slot` (UID, empty for
+/// a new one, and instance number): the candidate with its instance and file.
+pub fn make_plane_image(
+    mut candidate: KeyImage,
+    values: &[f32],
+    (cols, rows): (u32, u32),
+    window: Option<(f64, f64)>,
+    source: &InstanceMeta,
+    slot: (String, i32),
+    oblique: bool,
+) -> Result<KeyImage, String> {
+    use oxideviewer_core::capture::{CaptureOptions, Projection, Reformatted, encode_reformatted};
+    let Some(derived) = candidate.derived.as_mut() else {
+        return Err("not a derived image".into());
+    };
+    let DerivedView::Plane {
+        plane,
+        plane_name,
+        slab,
+        ..
+    } = &derived.view
+    else {
+        return Err("not a plane".into());
+    };
+    let projection = slab.map(|s| match s.mode {
+        SlabMode::Mip => Projection::Maximum,
+        SlabMode::MinIp => Projection::Minimum,
+        SlabMode::Mean => Projection::Mean,
+    });
+    let thickness = slab.map(|s| s.thickness_mm).or(plane.slice_thickness);
+    let image = Reformatted {
+        cols,
+        rows,
+        values,
+        plane: *plane,
+        thickness,
+        projection,
+        window,
+    };
+    let options = CaptureOptions {
+        series_uid: slot.0,
+        instance_number: slot.1,
+        derivation: plane_derivation(
+            plane_name,
+            oblique,
+            source.raw.i32(tags::SERIES_NUMBER),
+            slab.as_ref(),
+        ),
+        ..CaptureOptions::default()
+    };
+    let encoded = encode_reformatted(source, &image, &options).map_err(|e| e.to_string())?;
+    derived.part10 = Some(Arc::new(encoded.part10));
+    candidate.series_uid = encoded.series_uid;
+    candidate.sop_uid = encoded.sop_uid;
+    candidate.sop_class_uid = encoded.sop_class_uid;
+    candidate.frame = None;
+    Ok(candidate)
+}
+
+/// Makes the image of `candidate`, a key image of a 3D view or a slide ([`markable`]), of
+/// the `cols × rows` RGB pixels shown, in the study of `source` and the series `slot`;
+/// `derivation` says what it shows.
+pub fn make_capture_image(
+    mut candidate: KeyImage,
+    rgb: &[u8],
+    (cols, rows): (u32, u32),
+    source: &InstanceMeta,
+    slot: (String, i32),
+    derivation: String,
+) -> Result<KeyImage, String> {
+    use oxideviewer_core::capture::{CaptureOptions, encode_screen};
+    let Some(derived) = candidate.derived.as_mut() else {
+        return Err("not a derived image".into());
+    };
+    let options = CaptureOptions {
+        series_uid: slot.0,
+        instance_number: slot.1,
+        derivation,
+        ..CaptureOptions::default()
+    };
+    let encoded = encode_screen(source, rgb, cols, rows, &options).map_err(|e| e.to_string())?;
+    derived.part10 = Some(Arc::new(encoded.part10));
+    candidate.series_uid = encoded.series_uid;
+    candidate.sop_uid = encoded.sop_uid;
+    candidate.sop_class_uid = encoded.sop_class_uid;
+    candidate.frame = None;
+    Ok(candidate)
 }
 
 /// The list's order (decision 8): series (number, then UID), then slice (a
@@ -389,6 +677,11 @@ pub struct KeyImageStore {
     saved: StoredValue<HashMap<u32, KeyImage>>,
     /// Bumped by every change, the list's and the saved copies'.
     version: RwSignal<u64>,
+    /// The series of the images made for key images, by study: its UID and the next
+    /// instance number.
+    derived_series: StoredValue<HashMap<String, (String, i32)>>,
+    /// The images made for key images that the PACS took (SOP Instance UIDs).
+    files_stored: StoredValue<HashSet<String>>,
 }
 
 impl Default for KeyImageStore {
@@ -408,7 +701,88 @@ impl KeyImageStore {
             next_id: StoredValue::new(1),
             saved: StoredValue::new(HashMap::new()),
             version: RwSignal::new(0),
+            derived_series: StoredValue::new(HashMap::new()),
+            files_stored: StoredValue::new(HashSet::new()),
         }
+    }
+
+    /// The series an image made for a key image of study `study` goes in (one per study,
+    /// made on the first) and its instance number: (series UID, empty for a new one, number).
+    pub fn derived_slot(&self, study: &str) -> (String, i32) {
+        self.derived_series
+            .with_value(|m| m.get(study).cloned().unwrap_or_else(|| (String::new(), 1)))
+    }
+
+    /// Image `next - 1` of study `study` was made in series `series_uid`.
+    pub fn derived_made(&self, study: &str, series_uid: &str, next: i32) {
+        self.derived_series.update_value(|m| {
+            m.insert(study.to_owned(), (series_uid.to_owned(), next));
+        });
+    }
+
+    /// The files of the images made for the key images of study `study` that the PACS has
+    /// not taken yet: (SOP Instance UID, Part 10).
+    pub fn pending_files(&self, study: &str) -> Vec<(String, Arc<Vec<u8>>)> {
+        self.list.with_untracked(|l| {
+            self.files_stored.with_value(|stored| {
+                l.iter()
+                    .filter(|k| k.study_uid == study && !stored.contains(&k.sop_uid))
+                    .filter_map(|k| {
+                        let file = k.derived.as_ref()?.part10.clone()?;
+                        Some((k.sop_uid.clone(), file))
+                    })
+                    .collect()
+            })
+        })
+    }
+
+    /// Every file of the images made for the key images of study `study` (for a download).
+    pub fn derived_files(&self, study: &str) -> Vec<(String, Arc<Vec<u8>>)> {
+        self.list.with_untracked(|l| {
+            l.iter()
+                .filter(|k| k.study_uid == study)
+                .filter_map(|k| {
+                    let file = k.derived.as_ref()?.part10.clone()?;
+                    Some((k.sop_uid.clone(), file))
+                })
+                .collect()
+        })
+    }
+
+    /// The PACS took the images `sops` made for key images.
+    pub fn files_were_stored(&self, sops: &[String]) {
+        self.files_stored
+            .update_value(|stored| stored.extend(sops.iter().cloned()));
+    }
+
+    /// Whether `candidate` (what `K` would mark) is marked with `title` (tracked): an
+    /// instance by the index, an MPR plane by a scan of the list.
+    pub fn has_mark(&self, candidate: &KeyImage, title: &KeyObjectTitle) -> bool {
+        if candidate.derived.is_none() {
+            return self.has(&candidate.sop_uid, candidate.frame, title);
+        }
+        let mut probe = candidate.clone();
+        probe.title = title.clone();
+        self.list.with(|l| l.iter().any(|k| k.same_mark(&probe)))
+    }
+
+    /// The titles an MPR plane `view` of series `source_series` is marked with, in
+    /// [`KeyObjectTitle::rank`] order (tracked).
+    pub fn on_plane(&self, source_series: &str, view: &DerivedView) -> Vec<KeyObjectTitle> {
+        self.list.with(|l| {
+            let mut titles: Vec<KeyObjectTitle> = Vec::new();
+            for k in l {
+                let same = k
+                    .derived
+                    .as_ref()
+                    .is_some_and(|d| d.source_series == source_series && d.view.same_plane(view));
+                if same && !titles.contains(&k.title) {
+                    titles.push(k.title.clone());
+                }
+            }
+            titles.sort_by_key(KeyObjectTitle::rank);
+            titles
+        })
     }
 
     fn change(&self, f: impl FnOnce(&mut Vec<KeyImage>)) {
@@ -1073,8 +1447,7 @@ mod tests {
         Shown {
             stack,
             slice: Some(slice),
-            mpr: false,
-            slide: false,
+            view: ShownView::Native,
             slab: None,
             presentation: None,
         }
@@ -1251,17 +1624,50 @@ mod tests {
         let k = super::markable(&shown(&dose, 4)).unwrap();
         assert_eq!((k.sop_uid.as_str(), k.frame), ("dose.1", Some(5)));
         assert_eq!(k.to_ref().frames, vec![5]);
-        // An MPR plane, a slide, nothing shown: refused.
+        // An MPR plane: an image to make of its plane, in its source's study; a slide or a
+        // 3D view: a capture.
         let mpr = Shown {
-            mpr: true,
+            view: ShownView::Mpr {
+                base_series: "base",
+                plane_name: "Coronal",
+            },
             ..shown(&ct, 1)
         };
-        assert_eq!(super::markable(&mpr), Err(Refusal::Reconstructed));
+        let k = super::markable(&mpr).unwrap();
+        assert!(k.sop_uid.is_empty());
+        let d = k.derived.clone().unwrap();
+        assert_eq!(d.source_series, "base");
+        assert_eq!(
+            d.view,
+            DerivedView::Plane {
+                plane: ct.plane(1).unwrap(),
+                plane_name: "Coronal".into(),
+                slab: None,
+                centre: ct.plane(1).unwrap().pixel_to_world(
+                    (f64::from(ct.meta(1).pixel.as_ref().unwrap().columns) - 1.0) / 2.0,
+                    (f64::from(ct.meta(1).pixel.as_ref().unwrap().rows) - 1.0) / 2.0,
+                ),
+            }
+        );
+        assert_eq!((k.slice, k.slices), (Some(1), Some(ct.len())));
+        assert_eq!(k.study_uid, ct.instances[0].study_uid);
+        // The same plane is the same mark, another one is not.
+        let again = super::markable(&mpr).unwrap();
+        assert!(k.same_mark(&again));
+        let next = super::markable(&Shown {
+            slice: Some(2),
+            ..mpr
+        })
+        .unwrap();
+        assert!(!k.same_mark(&next));
         let slide = Shown {
-            slide: true,
+            view: ShownView::Capture {
+                source_series: "slide",
+            },
             ..shown(&ct, 1)
         };
-        assert_eq!(super::markable(&slide), Err(Refusal::Slide));
+        let c = super::markable(&slide).unwrap();
+        assert_eq!(c.derived.unwrap().view, DerivedView::Capture);
         let none = Shown {
             slice: None,
             ..shown(&ct, 1)

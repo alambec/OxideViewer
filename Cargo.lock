@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "oxideviewer-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.22.1",
  "codecsls",
@@ -2042,11 +2042,12 @@ dependencies = [
 
 [[package]]
 name = "oxideviewer-dicomweb"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "dicom-dictionary-std",
  "futures",
  "oxideviewer-core",
+ "oxideviewer-seed",
  "reqwest",
  "serde_json",
  "thiserror 2.0.21",
@@ -2055,14 +2056,28 @@ dependencies = [
 
 [[package]]
 name = "oxideviewer-mpeg2"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
+name = "oxideviewer-seed"
+version = "1.0.2"
+dependencies = [
+ "base64 0.22.1",
+ "dicom-core",
+ "dicom-dictionary-std",
+ "dicom-object",
+ "oxideviewer-core",
+ "oxideviewer-dicomweb",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "oxideviewer-viewer"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.22.1",
  "console_error_panic_hook",

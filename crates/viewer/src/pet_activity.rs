@@ -96,7 +96,10 @@ pub fn report(
     segments: &[(u8, String, String)],
     settings: &DosimetrySettings,
 ) -> ActivityReport {
-    let bqml = info.units == PetUnits::BqMl;
+    // Bq/ml per value: a BQML PET, or counts with Philips' factor.
+    let to_bqml = info.bqml_factor();
+    let bqml = to_bqml.is_some();
+    let to_bqml = to_bqml.unwrap_or(1.0);
     let detected = info.half_life_s.and_then(dosimetry::identify);
     let nuclide = settings
         .nuclide
@@ -133,7 +136,7 @@ pub fn report(
                 .find(|(n, ..)| *n == a.label)
                 .map(|(_, name, color)| (name.clone(), color.clone()))
                 .unwrap_or_else(|| (format!("{}", a.label), "#888888".into()));
-            let total = bqml.then(|| a.total());
+            let total = bqml.then(|| a.total() * to_bqml);
             let injected_percent = total
                 .zip(suv.as_ref().ok())
                 .filter(|(_, f)| f.decayed_dose_bq > 0.0)
@@ -167,8 +170,8 @@ pub fn report(
                 name,
                 color,
                 volume_ml: a.volume_ml,
-                mean: a.mean,
-                max: a.max,
+                mean: a.mean * to_bqml,
+                max: a.max * to_bqml,
                 suv_mean,
                 suv_max: factor.map(|f| a.max * f),
                 total_suv_ml: suv_mean.map(|m| m * a.volume_ml),
@@ -182,7 +185,11 @@ pub fn report(
         .collect();
     ActivityReport {
         rows,
-        value_unit: value_unit(&info.units),
+        value_unit: if bqml {
+            "Bq/ml".into()
+        } else {
+            value_unit(&info.units)
+        },
         suv,
         radiopharmaceutical: info.radiopharmaceutical.clone(),
         detected,
@@ -267,6 +274,7 @@ mod tests {
             earliest_acquisition: Some(3707.0),
             ge_scan_time: None,
             philips_suv_factor: None,
+            philips_activity_factor: None,
             radiopharmaceutical: "PSMA".into(),
         }
     }
@@ -381,6 +389,33 @@ mod tests {
         assert_eq!(r.no_dose, Some(NoDose::Units("cnts".into())));
         assert_eq!(r.rows[0].activity_bq, None);
         assert_eq!(r.rows[0].dose, None);
+        // Philips counts with their activity concentration factor: in Bq/ml.
+        let philips = PetInfo {
+            philips_activity_factor: Some(4.0),
+            ..counts.clone()
+        };
+        let bqml = report(
+            &psma(),
+            suv_of(&psma()),
+            &[lesion()],
+            &names(),
+            &DosimetrySettings::default(),
+        );
+        let r = report(
+            &philips,
+            suv_of(&philips),
+            &[lesion()],
+            &names(),
+            &DosimetrySettings::default(),
+        );
+        assert_eq!(r.no_dose, None);
+        assert_eq!(r.value_unit, "Bq/ml");
+        assert_eq!(r.rows[0].mean, 4.0 * bqml.rows[0].mean);
+        assert_eq!(
+            r.rows[0].activity_bq,
+            bqml.rows[0].activity_bq.map(|a| 4.0 * a)
+        );
+        assert_eq!(r.rows[0].suv_mean, bqml.rows[0].suv_mean.map(|s| 4.0 * s));
         let no_time = PetInfo {
             injection: None,
             ..psma()

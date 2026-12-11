@@ -106,6 +106,12 @@ pub fn Toolbar(
     window_presets_unavailable: Signal<Option<String>>,
     /// « Réinitialiser »: the active cell reset as by `R` (`viewport::reset_cell`).
     on_reset: Callback<()>,
+    /// « Pixels nets »: images drawn without smoothing between pixels (a preference of the
+    /// user, for every cell); the button is pressed then.
+    #[prop(into)]
+    sharp_pixels: Signal<bool>,
+    /// Turns « Pixels nets » on or off.
+    on_sharp_pixels: Callback<()>,
     /// Whether the active cell's image is a key image of the current title
     /// (BF-26): the star is pressed.
     #[prop(into)]
@@ -593,6 +599,7 @@ pub fn Toolbar(
             <div class="group" role="group" aria-label=move || tr("Image")>
                 {icon_button("action-reset", ToolIcon::Reset, "Réinitialiser", Title::Key("Réinitialiser", KeyAction::Reset), none, Box::new(move || on_reset.run(())))}
                 {icon_button("action-invert", ToolIcon::Invert, "Inverser", Title::Key("Inverser", KeyAction::Invert), none, act(|s| s.invert = !s.invert))}
+                {icon_button("action-sharp-pixels", ToolIcon::SharpPixels, "Pixels nets", Title::Plain("Pixels nets : chaque pixel dessiné en carré, sans lissage entre pixels (images, TEP et dose ; retenu pour les prochaines sessions)"), Signal::derive(move || Some(sharp_pixels.get())), Box::new(move || on_sharp_pixels.run(())))}
                 {image_menu}
                 {window_presets_menu}
                 {slab_menu}

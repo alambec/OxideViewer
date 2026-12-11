@@ -116,6 +116,14 @@ pub struct SegPrefs {
     pub outline: Option<bool>,
 }
 
+/// How images are drawn.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DisplayPrefs {
+    /// Images and their PET and dose overlays interpolated between pixels (bilinear);
+    /// `false`: each pixel drawn as a square (nearest neighbour).
+    pub smooth: Option<bool>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct VrtPrefs {
     pub ct: Option<String>,
@@ -132,6 +140,7 @@ pub struct Preferences {
     pub tool: Option<String>,
     pub sync: SyncPrefs,
     pub segmentation: SegPrefs,
+    pub display: DisplayPrefs,
     pub vrt: VrtPrefs,
     /// Action id → normalised keys, deviations from the layer below.
     pub keys: BTreeMap<String, Vec<String>>,
@@ -315,6 +324,15 @@ impl Preferences {
             Some(_) => rejected.push(Rejected::new("segmentation", reason::NOT_AN_OBJECT)),
         }
 
+        match object.get("display") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(display)) => {
+                prefs.display.smooth =
+                    read_bool(display, "smooth", "display.smooth", &mut rejected);
+            }
+            Some(_) => rejected.push(Rejected::new("display", reason::NOT_AN_OBJECT)),
+        }
+
         match object.get("vrt") {
             None | Some(Value::Null) => {}
             Some(Value::Object(vrt)) => {
@@ -399,6 +417,9 @@ impl Preferences {
         if !seg.is_empty() {
             out.insert("segmentation".into(), Value::Object(seg));
         }
+        if let Some(v) = self.display.smooth {
+            out.insert("display".into(), json!({ "smooth": v }));
+        }
         let mut vrt = Map::new();
         if let Some(p) = &self.vrt.ct {
             vrt.insert("ct".into(), json!(p));
@@ -441,6 +462,7 @@ impl Preferences {
             self.sync.reference_lines.is_some(),
             self.segmentation.opacity.is_some(),
             self.segmentation.outline.is_some(),
+            self.display.smooth.is_some(),
             self.vrt.ct.is_some(),
             self.vrt.mr.is_some(),
         ];
@@ -455,6 +477,7 @@ pub const APP_SYNC_VOI: bool = false;
 pub const APP_REFERENCE_LINES: bool = true;
 pub const APP_SEG_OPACITY: f32 = 0.5;
 pub const APP_SEG_OUTLINE: bool = true;
+pub const APP_SMOOTH: bool = true;
 
 /// The effective values: application < site < user.
 #[derive(Debug, Clone, PartialEq)]
@@ -466,6 +489,8 @@ pub struct Resolved {
     pub reference_lines: bool,
     pub seg_opacity: f32,
     pub seg_outline: bool,
+    /// Images interpolated between pixels (`false`: « Pixels nets »).
+    pub smooth: bool,
     pub vrt_ct: &'static str,
     pub vrt_mr: &'static str,
     /// The keys in force.
@@ -528,6 +553,7 @@ impl Resolved {
                 site.segmentation.outline,
                 APP_SEG_OUTLINE,
             ),
+            smooth: pick(user.display.smooth, site.display.smooth, APP_SMOOTH),
             vrt_ct: static_preset(
                 user.vrt.ct.as_deref().or(site.vrt.ct.as_deref()),
                 Modality3d::Ct,
@@ -904,6 +930,9 @@ mod tests {
             opacity: Some(0.25),
             outline: Some(false),
         };
+        p.display = DisplayPrefs {
+            smooth: Some(false),
+        };
         p.vrt = VrtPrefs {
             ct: Some("lung".into()),
             mr: Some("mr_mip".into()),
@@ -933,7 +962,7 @@ mod tests {
         let (back, rejected) = read(&p.export_json("2026-12-05T10:00:00Z"));
         assert_eq!(rejected, []);
         assert_eq!(back, p);
-        assert_eq!(p.count(), 2 + 2 + 8);
+        assert_eq!(p.count(), 2 + 2 + 9);
     }
 
     #[test]
@@ -970,6 +999,7 @@ mod tests {
                 "tool":"brush",
                 "segmentation":{"opacity":1.5,"outline":"yes"},
                 "vrt":{"ct":"mr_soft","mr":"nothing"},
+                "display":{"smooth":0},
                 "sync":{"slices":"yes","window":true}}"#,
         );
         let fields: Vec<(&str, &str)> = rejected
@@ -987,10 +1017,11 @@ mod tests {
             ("vrt.ct", reason::OTHER_MODALITY_PRESET),
             ("vrt.mr", reason::UNKNOWN_PRESET),
             ("sync.slices", reason::NOT_AN_OBJECT),
+            ("display.smooth", reason::NOT_AN_OBJECT),
         ] {
             assert!(fields.contains(&expected), "{expected:?} not in {fields:?}");
         }
-        assert_eq!(rejected.len(), 10);
+        assert_eq!(rejected.len(), 11);
         // Beside them, what is valid is kept.
         assert_eq!(
             p.windows.get("MR"),
@@ -1084,6 +1115,12 @@ mod tests {
             (false, false, true)
         );
         assert_eq!((app.seg_opacity, app.seg_outline), (0.5, true));
+        assert!(app.smooth);
+        // « Pixels nets » chosen by the user wins over the site's smoothing.
+        let (site, _) = read(r#"{"display":{"smooth":true}}"#);
+        let (user, _) = read(r#"{"display":{"smooth":false}}"#);
+        assert!(!Resolved::from_layers(&site, &user).smooth);
+        assert!(!Resolved::from_layers(&user, &Preferences::default()).smooth);
         assert_eq!((app.vrt_ct, app.vrt_mr), ("bone", "mr_soft"));
         assert_eq!(app.keymap, Keymap::default());
         assert_eq!(app, Resolved::default());

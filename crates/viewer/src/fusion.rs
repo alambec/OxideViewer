@@ -517,6 +517,7 @@ pub(crate) mod tests {
             earliest_acquisition: None,
             ge_scan_time: None,
             philips_suv_factor: None,
+            philips_activity_factor: None,
             radiopharmaceutical: String::new(),
         }
     }

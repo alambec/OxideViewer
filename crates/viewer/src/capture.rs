@@ -158,6 +158,60 @@ async fn compose(
     viewport: &Element,
     canvas: &HtmlCanvasElement,
 ) -> Result<String, JsValue> {
+    compose_canvas(window, viewport, canvas)
+        .await?
+        .to_data_url_with_type("image/png")
+}
+
+/// The pixels of viewport `index` as the capture draws them (canvas, layers, scales), RGB
+/// row by row, with their width and height: what a key image of a 3D view or of a slide is
+/// made of. The bare canvas when the layers cannot be drawn.
+pub async fn viewport_rgb(index: usize) -> Result<(Vec<u8>, u32, u32), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let document = window.document().ok_or("no document")?;
+    let viewport = document
+        .query_selector(&format!("[data-testid='viewport-{index}']"))?
+        .ok_or("no viewport")?;
+    let canvas: HtmlCanvasElement = viewport
+        .query_selector("canvas")?
+        .ok_or("no canvas")?
+        .dyn_into()?;
+    let out = match compose_canvas(&window, &viewport, &canvas).await {
+        Ok(out) => out,
+        Err(e) => {
+            web_sys::console::warn_2(&"capture: canvas only".into(), &e);
+            let out: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
+            out.set_width(canvas.width());
+            out.set_height(canvas.height());
+            let ctx: CanvasRenderingContext2d =
+                out.get_context("2d")?.ok_or("no 2d context")?.dyn_into()?;
+            ctx.draw_image_with_html_canvas_element(&canvas, 0.0, 0.0)?;
+            out
+        }
+    };
+    let (w, h) = (out.width(), out.height());
+    if w == 0 || h == 0 {
+        return Err("empty canvas".into());
+    }
+    let ctx: CanvasRenderingContext2d =
+        out.get_context("2d")?.ok_or("no 2d context")?.dyn_into()?;
+    let rgba = ctx
+        .get_image_data(0.0, 0.0, f64::from(w), f64::from(h))?
+        .data()
+        .0;
+    let rgb = rgba
+        .chunks_exact(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    Ok((rgb, w, h))
+}
+
+/// The canvas with the layers and boxes of `viewport` drawn over it.
+async fn compose_canvas(
+    window: &Window,
+    viewport: &Element,
+    canvas: &HtmlCanvasElement,
+) -> Result<HtmlCanvasElement, JsValue> {
     let document = window.document().ok_or("no document")?;
     let frame = canvas.get_bounding_client_rect();
     if frame.width() <= 0.0 || frame.height() <= 0.0 {
@@ -208,7 +262,7 @@ async fn compose(
             paint_box(window, &ctx, &element, &at, scale)?;
         }
     }
-    out.to_data_url_with_type("image/png")
+    Ok(out)
 }
 
 pub fn style_of(window: &Window, element: &Element) -> Result<CssStyleDeclaration, JsValue> {

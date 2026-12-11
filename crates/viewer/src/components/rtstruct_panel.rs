@@ -318,8 +318,9 @@ fn StructureSetView(
 #[component]
 pub fn RtStructPanel(
     sets: StructureSets,
-    /// Series of the active cell (the source series of an MPR plane).
-    active_series: Signal<Option<String>>,
+    /// Series whose sets the active cell draws (the source series of an MPR
+    /// plane, the PET fused there).
+    active_series: Signal<Vec<String>>,
     /// Series of the study (numbers of the referenced series).
     series: Signal<Vec<SeriesSummary>>,
     /// Target button of a structure: (structure set SOP, ROI number).
@@ -359,7 +360,7 @@ pub fn RtStructPanel(
             .get()
             .into_iter()
             .map(|s| {
-                let on = active.as_deref() == Some(s.referenced_series.as_str());
+                let on = active.contains(&s.referenced_series);
                 (s, on)
             })
             .collect();

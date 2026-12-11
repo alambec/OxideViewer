@@ -18,7 +18,7 @@ use oxideviewer_core::isodose::{
     IsodoseLevel, MAX_LEVELS, PRESET_ERROR, PRESET_STANDARD, error_color, isodose_color, levels,
 };
 use oxideviewer_core::rtdose::{
-    DEFAULT_ERROR_BAND_PCT, DEFAULT_WINDOW_PCT, DoseInfo, DoseSummation, DoseType,
+    DEFAULT_ERROR_BAND_PCT, DEFAULT_WINDOW_PCT, DoseInfo, DoseSummation, DoseType, DoseUnits,
     ERROR_WINDOW_PCT, choose_instance, dose_window, is_rtdose, largest_magnitude,
 };
 use oxideviewer_core::rtplan::{
@@ -73,7 +73,65 @@ impl DoseStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DoseUnitChoice {
     Gy,
+    /// Milligray: only for a dose in Gy (`for_units`), a relative dose stays
+    /// in its own unit.
+    MilliGy,
     Percent,
+}
+
+impl DoseUnitChoice {
+    /// The value of the unit selector.
+    pub fn key(self) -> &'static str {
+        match self {
+            DoseUnitChoice::Gy => "gy",
+            DoseUnitChoice::MilliGy => "mgy",
+            DoseUnitChoice::Percent => "percent",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<DoseUnitChoice> {
+        match key {
+            "gy" => Some(DoseUnitChoice::Gy),
+            "mgy" => Some(DoseUnitChoice::MilliGy),
+            "percent" => Some(DoseUnitChoice::Percent),
+            _ => None,
+        }
+    }
+
+    /// The unit shown for a dose in `units`: mGy only for a dose in Gy
+    /// (never « mGy » for a relative dose: it stays in its own unit).
+    pub fn for_units(self, units: &DoseUnits) -> DoseUnitChoice {
+        if self == DoseUnitChoice::MilliGy && !units.is_absolute() {
+            DoseUnitChoice::Gy
+        } else {
+            self
+        }
+    }
+
+    /// What a dose in the file's unit is multiplied by to be shown: 1 in
+    /// Gy, 1000 in mGy; `None` in % of the reference.
+    pub fn factor(self) -> Option<f64> {
+        match self {
+            DoseUnitChoice::Gy => Some(1.0),
+            DoseUnitChoice::MilliGy => Some(1000.0),
+            DoseUnitChoice::Percent => None,
+        }
+    }
+
+    /// The factor of the doses written in this unit (a dose beside a
+    /// percentage stays in the file's unit): 1000 in mGy, else 1.
+    pub fn dose_factor(self) -> f64 {
+        self.factor().unwrap_or(1.0)
+    }
+
+    /// Label of the doses written in this unit: « mGy », else the file's
+    /// unit (`for_units` first).
+    pub fn dose_label(self, units: &DoseUnits) -> String {
+        match self.for_units(units) {
+            DoseUnitChoice::MilliGy => "mGy".into(),
+            _ => units.label(),
+        }
+    }
 }
 
 /// The dose series of a cell and how it is shown.
@@ -87,6 +145,9 @@ pub struct DoseDisplay {
     pub base: Option<String>,
     pub style: DoseStyle,
     pub unit: DoseUnitChoice,
+    /// The unit follows the dose (`fit_unit`: mGy below 1 Gy, else Gy)
+    /// until the user chooses one.
+    pub unit_auto: bool,
     /// Reference dose typed by the user, in Gy; `None`: automatic.
     pub reference: Option<f64>,
     pub colormap: Colormap,
@@ -123,6 +184,7 @@ impl DoseDisplay {
             base: None,
             style: DoseStyle::Wash,
             unit: DoseUnitChoice::Gy,
+            unit_auto: true,
             reference: None,
             colormap: Colormap::Rainbow,
             window_pct: None,
@@ -133,6 +195,11 @@ impl DoseDisplay {
             band_pct: DEFAULT_ERROR_BAND_PCT,
             labels: true,
         }
+    }
+
+    /// The unit shown for a dose in `units` (`DoseUnitChoice::for_units`).
+    pub fn shown_unit(&self, units: Option<&DoseUnits>) -> DoseUnitChoice {
+        units.map_or(self.unit, |u| self.unit.for_units(u))
     }
 
     /// Window of the wash, in % of the reference: 10–110 % for a dose,
@@ -180,6 +247,34 @@ pub fn fit_to_type(d: &mut DoseDisplay, error: bool) -> bool {
         &PRESET_STANDARD
     });
     d.reference = None;
+    true
+}
+
+/// Largest dose below which the automatic unit is the milligray.
+pub const MILLIGRAY_BELOW_GY: f64 = 1.0;
+
+/// The unit a dose whose largest value (in absolute value, for a dose
+/// error) is `largest` opens in: mGy below `MILLIGRAY_BELOW_GY` for a dose
+/// in Gy, else Gy (a relative dose, or one without a positive maximum).
+pub fn automatic_unit(largest: f64, units: &DoseUnits) -> DoseUnitChoice {
+    if units.is_absolute() && largest.is_finite() && largest > 0.0 && largest < MILLIGRAY_BELOW_GY {
+        DoseUnitChoice::MilliGy
+    } else {
+        DoseUnitChoice::Gy
+    }
+}
+
+/// Puts the unit of `d` in step with its dose's `largest` value while the
+/// user has not chosen one (`unit_auto`); `false` when nothing changed.
+pub fn fit_unit(d: &mut DoseDisplay, largest: f64, units: &DoseUnits) -> bool {
+    if !d.unit_auto {
+        return false;
+    }
+    let unit = automatic_unit(largest, units);
+    if d.unit == unit {
+        return false;
+    }
+    d.unit = unit;
     true
 }
 
@@ -534,11 +629,37 @@ pub fn wash_window_gy(display: &DoseDisplay, reference: f64) -> (f64, f64) {
     dose_window(reference, display.window())
 }
 
+/// A dose `value` (in the file's unit) in `unit`: the dose times its
+/// factor, or its share of `reference` in % (`None` without a reference).
+pub fn shown_of_dose(value: f64, unit: DoseUnitChoice, reference: Option<f64>) -> Option<f64> {
+    match unit.factor() {
+        Some(f) => Some(value * f),
+        None => reference.filter(|r| *r > 0.0).map(|r| value * 100.0 / r),
+    }
+}
+
+/// A value typed in `unit` as a share of `reference` in % (`None` without
+/// a reference when it is a dose).
+pub fn percent_of_shown(value: f64, unit: DoseUnitChoice, reference: f64) -> Option<f64> {
+    match unit.factor() {
+        None => Some(value),
+        Some(f) if reference > 0.0 => Some(value / f * 100.0 / reference),
+        Some(_) => None,
+    }
+}
+
 /// Window of the wash in the unit shown.
-pub fn wash_window_shown(display: &DoseDisplay, reference: f64) -> (f64, f64) {
-    match display.unit {
-        DoseUnitChoice::Gy => wash_window_gy(display, reference),
-        DoseUnitChoice::Percent => display.window(),
+pub fn wash_window_shown(
+    display: &DoseDisplay,
+    unit: DoseUnitChoice,
+    reference: f64,
+) -> (f64, f64) {
+    match unit.factor() {
+        Some(f) => {
+            let (lo, hi) = wash_window_gy(display, reference);
+            (lo * f, hi * f)
+        }
+        None => display.window(),
     }
 }
 
@@ -548,13 +669,10 @@ pub fn window_pct_from_shown(
     unit: DoseUnitChoice,
     reference: f64,
 ) -> Option<(f64, f64)> {
-    let pct = match unit {
-        DoseUnitChoice::Percent => window,
-        DoseUnitChoice::Gy if reference > 0.0 => {
-            (window.0 * 100.0 / reference, window.1 * 100.0 / reference)
-        }
-        DoseUnitChoice::Gy => return None,
-    };
+    let pct = (
+        percent_of_shown(window.0, unit, reference)?,
+        percent_of_shown(window.1, unit, reference)?,
+    );
     (pct.0.is_finite() && pct.1.is_finite() && pct.1 > pct.0).then_some(pct)
 }
 
@@ -563,12 +681,12 @@ pub fn wash_window_after_drag(display: &DoseDisplay, delta: (f64, f64)) -> (f64,
     window_after_drag(display.window(), delta)
 }
 
-/// Unit label of the scales: « Gy », « % » or the dose's own unit; « Δ »
-/// before it for a dose error.
+/// Unit label of the scales: « Gy », « mGy », « % » or the dose's own
+/// unit; « Δ » before it for a dose error.
 pub fn unit_label(display: &DoseDisplay, info: &DoseInfo) -> String {
     let unit = match display.unit {
         DoseUnitChoice::Percent => "%".into(),
-        DoseUnitChoice::Gy => info.units.label(),
+        u => u.dose_label(&info.units),
     };
     // A difference of doses: « Δ Gy », « Δ % ».
     if info.dose_type.is_error() {
@@ -622,13 +740,24 @@ pub fn format_percent(p: f64) -> String {
     }
 }
 
-/// « 95 % · 57.00 Gy » (unit %) or « 57.00 Gy · 95 % » (unit Gy).
-pub fn level_label(percent: f64, reference: f64, unit: DoseUnitChoice, dose_unit: &str) -> String {
+/// « 95 % · 57.00 Gy » (unit %) or « 57.00 Gy · 95 % » (unit Gy, the
+/// same in mGy) for a dose in `units`.
+pub fn level_label(
+    percent: f64,
+    reference: f64,
+    unit: DoseUnitChoice,
+    units: &DoseUnits,
+) -> String {
+    let unit = unit.for_units(units);
     let pct = format!("{} %", format_percent(percent));
-    let dose = format!("{:.2} {dose_unit}", reference * percent / 100.0);
+    let dose = format!(
+        "{:.2} {}",
+        reference * percent / 100.0 * unit.dose_factor(),
+        unit.dose_label(units)
+    );
     match unit {
         DoseUnitChoice::Percent => format!("{pct} · {dose}"),
-        DoseUnitChoice::Gy => format!("{dose} · {pct}"),
+        DoseUnitChoice::Gy | DoseUnitChoice::MilliGy => format!("{dose} · {pct}"),
     }
 }
 
@@ -638,20 +767,22 @@ pub fn display_level_label(
     display: &DoseDisplay,
     percent: f64,
     reference: f64,
-    dose_unit: &str,
+    units: &DoseUnits,
 ) -> String {
     if !display.error {
-        return level_label(percent, reference, display.unit, dose_unit);
+        return level_label(percent, reference, display.unit, units);
     }
+    let unit = display.shown_unit(Some(units));
     let pct = format!("{} %", signed(&format_percent(percent.abs()), percent));
-    let value = reference * percent / 100.0;
+    let value = reference * percent / 100.0 * unit.dose_factor();
     let dose = format!(
-        "{} {dose_unit}",
-        signed(&format!("{:.2}", value.abs()), value)
+        "{} {}",
+        signed(&format!("{:.2}", value.abs()), value),
+        unit.dose_label(units)
     );
-    match display.unit {
+    match unit {
         DoseUnitChoice::Percent => format!("{pct} · {dose}"),
-        DoseUnitChoice::Gy => format!("{dose} · {pct}"),
+        DoseUnitChoice::Gy | DoseUnitChoice::MilliGy => format!("{dose} · {pct}"),
     }
 }
 
@@ -667,9 +798,14 @@ fn signed(magnitude: &str, value: f64) -> String {
 }
 
 /// The short label written on an isodose line, in the display's unit:
-/// « 95 % », « 57.0 Gy » (2 decimals under 10), signed for a dose error
-/// (« +50 % », « −0.75 Gy »).
-pub fn line_label(display: &DoseDisplay, percent: f64, reference: f64, dose_unit: &str) -> String {
+/// « 95 % », « 57.0 Gy », « 750.0 mGy » (2 decimals under 10), signed for
+/// a dose error (« +50 % », « −0.75 Gy »).
+pub fn line_label(
+    display: &DoseDisplay,
+    percent: f64,
+    reference: f64,
+    units: &DoseUnits,
+) -> String {
     let sign = |text: String, value: f64| {
         if display.error {
             signed(&text, value)
@@ -677,17 +813,18 @@ pub fn line_label(display: &DoseDisplay, percent: f64, reference: f64, dose_unit
             text
         }
     };
-    match display.unit {
+    let unit = display.shown_unit(Some(units));
+    match unit {
         DoseUnitChoice::Percent => sign(format!("{} %", format_percent(percent.abs())), percent),
-        DoseUnitChoice::Gy => {
-            let value = reference * percent / 100.0;
+        DoseUnitChoice::Gy | DoseUnitChoice::MilliGy => {
+            let value = reference * percent / 100.0 * unit.dose_factor();
             let magnitude = value.abs();
             let text = if magnitude >= 10.0 {
                 format!("{magnitude:.1}")
             } else {
                 format!("{magnitude:.2}")
             };
-            sign(format!("{text} {dose_unit}"), value)
+            sign(format!("{text} {}", unit.dose_label(units)), value)
         }
     }
 }
@@ -734,10 +871,8 @@ pub fn set_level_from_input(
     unit: DoseUnitChoice,
     reference: f64,
 ) -> bool {
-    let percent = match unit {
-        DoseUnitChoice::Percent => value,
-        DoseUnitChoice::Gy if reference > 0.0 => value * 100.0 / reference,
-        DoseUnitChoice::Gy => return false,
+    let Some(percent) = percent_of_shown(value, unit, reference) else {
+        return false;
     };
     match levels.get_mut(index) {
         Some(level) if percent.is_finite() && percent > 0.0 => {
@@ -802,12 +937,26 @@ pub fn summation_text(s: &DoseSummation) -> String {
     }
 }
 
-/// Label of an instance in the selector: summation, beams, comment.
+/// Label of an instance in the selector: summation, beams, unit (`Gy`,
+/// `rel.`), type unless physical (`effective`, `écart`), comment: two
+/// instances of one series that differ only by unit or type stay apart.
 pub fn instance_label(info: &DoseInfo) -> String {
     let mut label = summation_text(&info.summation);
     if !info.referenced_beams.is_empty() {
         let beams: Vec<String> = info.referenced_beams.iter().map(i32::to_string).collect();
         label.push_str(&format!(" {}", beams.join(", ")));
+    }
+    if !matches!(&info.units, DoseUnits::Other(v) if v.is_empty()) {
+        label.push_str(&format!(" · {}", info.units.label()));
+    }
+    let kind = match &info.dose_type {
+        DoseType::Physical => None,
+        DoseType::Effective => Some(tr("effective").to_owned()),
+        DoseType::Error => Some(tr("écart").to_owned()),
+        DoseType::Other(v) => (!v.is_empty()).then(|| v.clone()),
+    };
+    if let Some(kind) = kind {
+        label.push_str(&format!(" · {kind}"));
     }
     if !info.comment.is_empty() {
         label.push_str(&format!(" · {}", info.comment));
@@ -882,20 +1031,71 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn instance_labels_tell_the_unit_and_the_type() {
+        let label = |mut fields: serde_json::Value| {
+            fields["0020000D"] = json!({"vr": "UI", "Value": ["1"]});
+            fields["0020000E"] = json!({"vr": "UI", "Value": ["dose"]});
+            let raw = DicomJson::from_value(fields).unwrap();
+            instance_label(&DoseInfo::from_instance(
+                &InstanceMeta::from_json(&raw).unwrap(),
+            ))
+        };
+        let base = |units: &str, kind: &str| {
+            json!({
+                "00080018": {"vr": "UI", "Value": ["1.2.3"]},
+                "30040002": {"vr": "CS", "Value": [units]},
+                "30040004": {"vr": "CS", "Value": [kind]},
+                "3004000A": {"vr": "CS", "Value": ["PLAN"]}
+            })
+        };
+        let plan = tr("plan");
+        assert_eq!(label(base("GY", "PHYSICAL")), format!("{plan} · Gy"));
+        assert_eq!(
+            label(base("RELATIVE", "PHYSICAL")),
+            format!("{plan} · rel.")
+        );
+        assert_eq!(
+            label(base("GY", "ERROR")),
+            format!("{plan} · Gy · {}", tr("écart"))
+        );
+        assert_eq!(
+            label(base("RELATIVE", "EFFECTIVE")),
+            format!("{plan} · rel. · {}", tr("effective"))
+        );
+        // No unit nor type stated: nothing added.
+        assert_eq!(
+            label(json!({
+                "00080018": {"vr": "UI", "Value": ["1.2.3"]},
+                "3004000A": {"vr": "CS", "Value": ["PLAN"]},
+                "30040006": {"vr": "LO", "Value": ["Somme"]}
+            })),
+            format!("{plan} · Somme")
+        );
+    }
+
+    #[test]
     fn line_labels_follow_the_unit_and_the_sign() {
         let mut d = DoseDisplay::alone("dose", "sop");
         assert!(d.labels);
-        assert_eq!(line_label(&d, 95.0, 60.0, "Gy"), "57.0 Gy");
-        assert_eq!(line_label(&d, 10.0, 60.0, "Gy"), "6.00 Gy");
+        assert_eq!(line_label(&d, 95.0, 60.0, &DoseUnits::Gy), "57.0 Gy");
+        assert_eq!(line_label(&d, 10.0, 60.0, &DoseUnits::Gy), "6.00 Gy");
         d.unit = DoseUnitChoice::Percent;
-        assert_eq!(line_label(&d, 95.0, 60.0, "Gy"), "95 %");
-        assert_eq!(line_label(&d, 2.5, 60.0, "Gy"), "2.5 %");
+        assert_eq!(line_label(&d, 95.0, 60.0, &DoseUnits::Gy), "95 %");
+        assert_eq!(line_label(&d, 2.5, 60.0, &DoseUnits::Gy), "2.5 %");
         d.error = true;
-        assert_eq!(line_label(&d, 50.0, 1.5, "Gy"), "+50 %");
-        assert_eq!(line_label(&d, -50.0, 1.5, "Gy"), "−50 %");
+        assert_eq!(line_label(&d, 50.0, 1.5, &DoseUnits::Gy), "+50 %");
+        assert_eq!(line_label(&d, -50.0, 1.5, &DoseUnits::Gy), "−50 %");
         d.unit = DoseUnitChoice::Gy;
-        assert_eq!(line_label(&d, -50.0, 1.5, "Gy"), "−0.75 Gy");
-        assert_eq!(line_label(&d, 50.0, 1.5, "Gy"), "+0.75 Gy");
+        assert_eq!(line_label(&d, -50.0, 1.5, &DoseUnits::Gy), "−0.75 Gy");
+        assert_eq!(line_label(&d, 50.0, 1.5, &DoseUnits::Gy), "+0.75 Gy");
+        d.unit = DoseUnitChoice::MilliGy;
+        assert_eq!(line_label(&d, -50.0, 1.5, &DoseUnits::Gy), "−750.0 mGy");
+        assert_eq!(line_label(&d, 0.5, 1.5, &DoseUnits::Gy), "+7.50 mGy");
+        // A relative dose is never written in mGy.
+        assert_eq!(
+            line_label(&d, 50.0, 1.5, &DoseUnits::Relative),
+            "+0.75 rel."
+        );
     }
 
     #[test]
@@ -1162,12 +1362,20 @@ mod tests {
     #[test]
     fn labels_follow_the_unit() {
         assert_eq!(
-            level_label(95.0, 60.0, DoseUnitChoice::Percent, "Gy"),
+            level_label(95.0, 60.0, DoseUnitChoice::Percent, &DoseUnits::Gy),
             "95 % · 57.00 Gy"
         );
         assert_eq!(
-            level_label(95.0, 60.0, DoseUnitChoice::Gy, "Gy"),
+            level_label(95.0, 60.0, DoseUnitChoice::Gy, &DoseUnits::Gy),
             "57.00 Gy · 95 %"
+        );
+        assert_eq!(
+            level_label(95.0, 0.06, DoseUnitChoice::MilliGy, &DoseUnits::Gy),
+            "57.00 mGy · 95 %"
+        );
+        assert_eq!(
+            level_label(95.0, 60.0, DoseUnitChoice::MilliGy, &DoseUnits::Relative),
+            "57.00 rel. · 95 %"
         );
         assert_eq!(format_percent(52.5), "52.5");
     }
@@ -1281,6 +1489,81 @@ mod tests {
             window_pct_from_shown((66.0, 30.0), DoseUnitChoice::Gy, 60.0),
             None
         );
+        // Milligray: 36 000 mGy of 60 Gy is 60 %.
+        assert!(set_level_from_input(
+            &mut list,
+            2,
+            36_000.0,
+            DoseUnitChoice::MilliGy,
+            60.0
+        ));
+        assert!((list[2].percent - 60.0).abs() < 1e-9);
+        let (lo, hi) =
+            window_pct_from_shown((30_000.0, 66_000.0), DoseUnitChoice::MilliGy, 60.0).unwrap();
+        assert!((lo - 50.0).abs() < 1e-9 && (hi - 110.0).abs() < 1e-9);
+        let d = DoseDisplay {
+            window_pct: Some((50.0, 110.0)),
+            ..DoseDisplay::fusion("dose", "plan", "ct")
+        };
+        let (lo, hi) = wash_window_shown(&d, DoseUnitChoice::MilliGy, 60.0);
+        assert!((lo - 30_000.0).abs() < 1e-6 && (hi - 66_000.0).abs() < 1e-6);
+        assert_eq!(
+            shown_of_dose(0.5, DoseUnitChoice::MilliGy, None),
+            Some(500.0)
+        );
+        assert_eq!(
+            shown_of_dose(30.0, DoseUnitChoice::Percent, Some(60.0)),
+            Some(50.0)
+        );
+        assert_eq!(shown_of_dose(30.0, DoseUnitChoice::Percent, None), None);
+    }
+
+    #[test]
+    fn the_unit_follows_the_largest_dose_until_chosen() {
+        assert_eq!(
+            automatic_unit(0.85, &DoseUnits::Gy),
+            DoseUnitChoice::MilliGy
+        );
+        assert_eq!(automatic_unit(1.0, &DoseUnits::Gy), DoseUnitChoice::Gy);
+        assert_eq!(automatic_unit(66.0, &DoseUnits::Gy), DoseUnitChoice::Gy);
+        assert_eq!(automatic_unit(0.0, &DoseUnits::Gy), DoseUnitChoice::Gy);
+        assert_eq!(
+            automatic_unit(0.5, &DoseUnits::Relative),
+            DoseUnitChoice::Gy
+        );
+        let mut d = DoseDisplay::alone("dose", "sop");
+        assert!(d.unit_auto);
+        assert!(fit_unit(&mut d, 0.02, &DoseUnits::Gy));
+        assert_eq!(d.unit, DoseUnitChoice::MilliGy);
+        assert!(!fit_unit(&mut d, 0.02, &DoseUnits::Gy));
+        assert!(fit_unit(&mut d, 60.0, &DoseUnits::Gy));
+        assert_eq!(d.unit, DoseUnitChoice::Gy);
+        // Chosen by the user: kept.
+        d.unit = DoseUnitChoice::Percent;
+        d.unit_auto = false;
+        assert!(!fit_unit(&mut d, 0.02, &DoseUnits::Gy));
+        assert_eq!(d.unit, DoseUnitChoice::Percent);
+    }
+
+    #[test]
+    fn milligray_only_for_a_dose_in_gray() {
+        for u in [
+            DoseUnitChoice::Gy,
+            DoseUnitChoice::MilliGy,
+            DoseUnitChoice::Percent,
+        ] {
+            assert_eq!(DoseUnitChoice::from_key(u.key()), Some(u));
+        }
+        assert_eq!(
+            DoseUnitChoice::MilliGy.for_units(&DoseUnits::Relative),
+            DoseUnitChoice::Gy
+        );
+        assert_eq!(DoseUnitChoice::MilliGy.dose_label(&DoseUnits::Gy), "mGy");
+        assert_eq!(
+            DoseUnitChoice::MilliGy.dose_label(&DoseUnits::Relative),
+            "rel."
+        );
+        assert_eq!(DoseUnitChoice::Percent.dose_label(&DoseUnits::Gy), "Gy");
     }
 
     #[test]
@@ -1377,18 +1660,24 @@ mod tests {
         assert_eq!(line_color(&d, 75.0), error_color(75.0));
         assert_eq!(line_color(&d, -75.0), error_color(-75.0));
         assert_eq!(
-            display_level_label(&d, -75.0, 2.0, "Gy"),
+            display_level_label(&d, -75.0, 2.0, &DoseUnits::Gy),
             "−1.50 Gy · −75 %"
         );
-        assert_eq!(display_level_label(&d, 25.0, 2.0, "Gy"), "+0.50 Gy · +25 %");
+        assert_eq!(
+            display_level_label(&d, 25.0, 2.0, &DoseUnits::Gy),
+            "+0.50 Gy · +25 %"
+        );
         d.unit = DoseUnitChoice::Percent;
-        assert_eq!(display_level_label(&d, 25.0, 2.0, "Gy"), "+25 % · +0.50 Gy");
+        assert_eq!(
+            display_level_label(&d, 25.0, 2.0, &DoseUnits::Gy),
+            "+25 % · +0.50 Gy"
+        );
         // A dose keeps its lines and labels.
         let dose = DoseDisplay::fusion("dose", "plan", "ct");
         assert_eq!(display_thresholds(&dose, 60.0).len(), PRESET_STANDARD.len());
         assert_eq!(
-            display_level_label(&dose, 95.0, 60.0, "Gy"),
-            level_label(95.0, 60.0, DoseUnitChoice::Gy, "Gy")
+            display_level_label(&dose, 95.0, 60.0, &DoseUnits::Gy),
+            level_label(95.0, 60.0, DoseUnitChoice::Gy, &DoseUnits::Gy)
         );
     }
 

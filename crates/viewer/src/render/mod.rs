@@ -208,6 +208,7 @@ struct Uniforms {
     upper: Option<WebGlUniformLocation>,
     band: Option<WebGlUniformLocation>,
     clip: Option<WebGlUniformLocation>,
+    fusion_smooth: Option<WebGlUniformLocation>,
 }
 
 pub struct GlRenderer {
@@ -218,6 +219,9 @@ pub struct GlRenderer {
     uniforms: Uniforms,
     /// Float textures can be sampled with LINEAR filtering.
     float_linear: bool,
+    /// Images and fusion grids interpolated between pixels; `false`: each pixel a square
+    /// (« Pixels nets », nearest neighbour).
+    smooth: bool,
     textures: ByteLru<FrameKey, WebGlTexture>,
     /// Labels of the drawn slice, re-uploaded on every draw.
     label_texture: WebGlTexture,
@@ -384,6 +388,7 @@ impl GlRenderer {
             lower: uniform("u_lower"),
             upper: uniform("u_upper"),
             band: uniform("u_band"),
+            fusion_smooth: uniform("u_fusion_smooth"),
             clip: uniform("u_clip"),
         };
         let label_texture = gl.create_texture().ok_or("create_texture")?;
@@ -409,6 +414,7 @@ impl GlRenderer {
             vao,
             uniforms,
             float_linear,
+            smooth: true,
             textures: ByteLru::new(texture_budget_bytes()),
             label_texture,
             lut_texture,
@@ -429,6 +435,30 @@ impl GlRenderer {
         }
     }
 
+    /// Interpolates images and fusion grids between pixels (`true`, the default) or draws
+    /// each pixel as a square (nearest neighbour), from the next draw.
+    pub fn set_smooth(&mut self, smooth: bool) {
+        self.smooth = smooth;
+    }
+
+    /// The filter of an image texture: linear when smoothing and the texture allows it.
+    fn image_filter(&self, frame: &DecodedFrame) -> u32 {
+        if self.smooth && (frame.rgba.is_some() || self.float_linear) {
+            Gl::LINEAR
+        } else {
+            Gl::NEAREST
+        }
+    }
+
+    /// Sets the filter of `texture` (bound to the active unit) for the smoothing in force.
+    fn apply_filter(&self, texture: &WebGlTexture, frame: &DecodedFrame) {
+        let gl = &self.gl;
+        let filter = self.image_filter(frame) as i32;
+        gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
+        gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_MIN_FILTER, filter);
+        gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_MAG_FILTER, filter);
+    }
+
     /// Sets the drawing buffer size, in device pixels.
     pub fn resize(&self, width: u32, height: u32) {
         self.gl.viewport(0, 0, width as i32, height as i32);
@@ -440,14 +470,15 @@ impl GlRenderer {
     }
 
     fn texture(&mut self, key: &FrameKey, frame: &DecodedFrame) -> Result<WebGlTexture, String> {
-        if let Some(texture) = self.textures.get(key) {
-            return Ok(texture.clone());
+        if let Some(texture) = self.textures.get(key).cloned() {
+            self.apply_filter(&texture, frame);
+            return Ok(texture);
         }
         let gl = &self.gl;
         let texture = gl.create_texture().ok_or("create_texture")?;
         gl.bind_texture(Gl::TEXTURE_2D, Some(&texture));
         let (w, h) = (frame.width as i32, frame.height as i32);
-        let filter = match &frame.rgba {
+        match &frame.rgba {
             Some(rgba) => {
                 gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
                     Gl::TEXTURE_2D,
@@ -461,7 +492,6 @@ impl GlRenderer {
                     Some(rgba),
                 )
                 .map_err(|e| format!("{e:?}"))?;
-                Gl::LINEAR
             }
             None => {
                 let values = js_sys::Float32Array::from(&frame.values[..]);
@@ -469,15 +499,9 @@ impl GlRenderer {
                     Gl::TEXTURE_2D, 0, Gl::R32F as i32, w, h, 0, Gl::RED, Gl::FLOAT, Some(&values),
                 )
                 .map_err(|e| format!("{e:?}"))?;
-                if self.float_linear {
-                    Gl::LINEAR
-                } else {
-                    Gl::NEAREST
-                }
             }
-        };
-        gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_MIN_FILTER, filter as i32);
-        gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_MAG_FILTER, filter as i32);
+        }
+        self.apply_filter(&texture, frame);
         gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_WRAP_S, Gl::CLAMP_TO_EDGE as i32);
         gl.tex_parameteri(Gl::TEXTURE_2D, Gl::TEXTURE_WRAP_T, Gl::CLAMP_TO_EDGE as i32);
         let bytes = frame.width as usize * frame.height as usize * 4;
@@ -623,6 +647,7 @@ impl GlRenderer {
             gl.uniform1f(u.lower.as_ref(), f.lower);
             gl.uniform1f(u.upper.as_ref(), f.upper);
             gl.uniform1f(u.band.as_ref(), f.band.map_or(-1.0, |b| b.max(0.0)));
+            gl.uniform1i(u.fusion_smooth.as_ref(), i32::from(self.smooth));
             gl.uniform1f(u.opacity.as_ref(), f.opacity);
             gl.uniform1i(u.fusion.as_ref(), 1);
             gl.active_texture(Gl::TEXTURE4);

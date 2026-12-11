@@ -94,6 +94,29 @@ pub fn KeyImagesSection(
             let rejected = k.title.is_rejection().then(|| {
                     view! { <span class="key-image-flag rejected" data-testid="key-image-rejected">{tr("rejet")}</span> }
                 });
+            // An image made of what a cell showed: said, with what it is made of.
+            let derived_kind = k.derived.as_ref().map(|d| match d.view {
+                crate::key_images::DerivedView::Plane { .. } => "plane",
+                crate::key_images::DerivedView::Capture => "capture",
+            });
+            let derived = k.derived.as_ref().map(|d| {
+                let text = match &d.view {
+                    crate::key_images::DerivedView::Plane {
+                        slab: Some(slab), ..
+                    } => trf(
+                        "image reconstruite, épaisseur {mode} de {mm} mm",
+                        &[
+                            ("mode", crate::key_images::slab_mode_label(slab).to_owned()),
+                            ("mm", crate::key_images::thickness_label(slab)),
+                        ],
+                    ),
+                    crate::key_images::DerivedView::Plane { .. } => {
+                        tr("image reconstruite").to_owned()
+                    }
+                    crate::key_images::DerivedView::Capture => tr("capture de la vue").to_owned(),
+                };
+                view! { <span class="key-image-note" data-testid="key-image-derived">{text}</span> }
+            });
             let slab = k.slab_note().map(|note| {
                 view! { <span class="key-image-note" data-testid="key-image-slab">{note}</span> }
             });
@@ -107,6 +130,11 @@ pub fn KeyImagesSection(
             let place = match k.unplaced {
                     Some(why) => view! {
                         <span class="key-image-place measurement-unplaced" data-testid="key-image-unplaced">{why.message()}</span>
+                    }
+                    .into_any(),
+                    // A capture has no slice.
+                    None if k.slice.is_none() && k.derived.is_some() => view! {
+                        <span class="key-image-place">{series_text(&k)}</span>
                     }
                     .into_any(),
                     None => view! {
@@ -135,6 +163,7 @@ pub fn KeyImagesSection(
                     data-key-image="true"
                     data-saved=saved.to_string()
                     data-title=k.title.code().value
+                    data-derived=derived_kind
                 >
                     <select
                         data-testid=format!("key-image-title-{id}")
@@ -157,7 +186,7 @@ pub fn KeyImagesSection(
                     >
                         "✕"
                     </button>
-                    <div class="key-image-info">{place}{slab}{pr}{rejected}</div>
+                    <div class="key-image-info">{place}{derived}{slab}{pr}{rejected}</div>
                 </li>
             }
         };
