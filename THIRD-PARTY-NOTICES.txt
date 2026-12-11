@@ -3130,11 +3130,11 @@ Used by:
     by David Tolnay <dtolnay@gmail.com>
   send_wrapper 0.6.0 — https://github.com/thk1/send_wrapper
     by Thomas Keh
-  serde 1.0.229 — https://github.com/serde-rs/serde
+  serde 1.0.230 — https://github.com/serde-rs/serde
     by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-  serde_core 1.0.229 — https://github.com/serde-rs/serde
+  serde_core 1.0.230 — https://github.com/serde-rs/serde
     by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-  serde_derive 1.0.229 — https://github.com/serde-rs/serde
+  serde_derive 1.0.230 — https://github.com/serde-rs/serde
     by Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   serde_json 1.0.157 — https://github.com/serde-rs/json
   syn 2.0.119 — https://github.com/dtolnay/syn
