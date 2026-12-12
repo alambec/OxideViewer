@@ -1,13 +1,14 @@
 //! Links of a structured report to images, regions and 3D points: which
 //! series a link shows (`link_state`), in which grid cell (`target_cell`),
-//! at which slice, and the region highlighted there (`Highlight`). Pure,
-//! tested natively; `pages/viewer.rs` wires it to the cells.
+//! at which slice, and the region highlighted there (`Highlight`); what
+//! opening a report loads after it (`report_follow`). Pure, tested natively;
+//! `pages/viewer.rs` wires it to the cells.
 
 use oxideviewer_core::annotation::image_to_world;
 use oxideviewer_core::geometry::{ImagePlane, Vec3};
 use oxideviewer_core::reference::nearest_parallel_slice;
-use oxideviewer_core::sr::SrDocument;
 use oxideviewer_core::sr::view::{LinkTarget, NodeId, Outline, Region, outline_image};
+use oxideviewer_core::sr::{ContentItem, ContentValue, ImageRef, SrDocument};
 use oxideviewer_core::stack::{FrameRef, ImageStack};
 
 /// Whether a link can be followed, and to which series.
@@ -230,11 +231,89 @@ pub fn slide_centre(points: &[(f64, f64)], scale_xy: (f64, f64)) -> Option<(f64,
     Some((x * scale_xy.0, y * scale_xy.1))
 }
 
+/// What opening a report loads after it, so that what it is about shows
+/// without a click on one of its links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportFollow {
+    /// A SEG instance, loaded over the series it lies on (which it brings).
+    Segmentation { series_uid: String, sop_uid: String },
+    /// An image series; `image`: the instance and frames of the first image
+    /// the report names in its content, shown there (none when only its
+    /// evidence names the series).
+    Images {
+        series_uid: String,
+        image: Option<(String, Vec<u32>)>,
+    },
+}
+
+/// What a report refers to (see [`ReportFollow`]), the series checked
+/// against the study's (`study`): the SEG of its first segment reference
+/// (IMAGE item with a segment number, TID 1411), else the series of its first
+/// image reference, else the first SEG, then the first image series of its
+/// evidence; `None` when it names nothing of the study.
+pub fn report_follow(doc: &SrDocument, study: &StudySeries) -> Option<ReportFollow> {
+    fn walk<'a>(item: &'a ContentItem, out: &mut Vec<&'a ImageRef>) {
+        if let ContentValue::Image(r) = &item.value {
+            out.push(r);
+        }
+        for child in &item.children {
+            walk(child, out);
+        }
+    }
+    let mut refs = Vec::new();
+    walk(&doc.root, &mut refs);
+    let in_kind = |sop: &str, kind: &[String]| {
+        doc.series_of(sop)
+            .filter(|s| kind.iter().any(|uid| uid == s))
+            .map(str::to_owned)
+    };
+    let segment = refs.iter().filter(|r| r.segment.is_some()).find_map(|r| {
+        Some(ReportFollow::Segmentation {
+            series_uid: in_kind(&r.sop_instance_uid, &study.segmentations)?,
+            sop_uid: r.sop_instance_uid.clone(),
+        })
+    });
+    let image = || {
+        refs.iter().filter(|r| r.segment.is_none()).find_map(|r| {
+            Some(ReportFollow::Images {
+                series_uid: in_kind(&r.sop_instance_uid, &study.images)?,
+                image: Some((r.sop_instance_uid.clone(), r.frames.clone())),
+            })
+        })
+    };
+    let evidence_seg = || {
+        doc.evidence.iter().find_map(|e| {
+            study
+                .segmentations
+                .contains(&e.series_uid)
+                .then(|| ReportFollow::Segmentation {
+                    series_uid: e.series_uid.clone(),
+                    sop_uid: e.sop_instance_uid.clone(),
+                })
+        })
+    };
+    let evidence_images = || {
+        doc.evidence.iter().find_map(|e| {
+            study
+                .images
+                .contains(&e.series_uid)
+                .then(|| ReportFollow::Images {
+                    series_uid: e.series_uid.clone(),
+                    image: None,
+                })
+        })
+    };
+    segment
+        .or_else(image)
+        .or_else(evidence_seg)
+        .or_else(evidence_images)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use oxideviewer_core::seg::Code;
-    use oxideviewer_core::sr::{ContentItem, Evidence, Relationship};
+    use oxideviewer_core::sr::{Evidence, Relationship};
 
     fn cells(list: &[&str]) -> Vec<Option<String>> {
         list.iter().map(|s| Some((*s).to_owned())).collect()
@@ -524,5 +603,105 @@ mod tests {
             Some((80.0, 120.0))
         );
         assert_eq!(slide_centre(&[], (1.0, 1.0)), None);
+    }
+
+    fn image_item(sop: &str, frames: &[u32], segment: Option<u16>) -> ContentItem {
+        ContentItem::new(
+            Relationship::Contains,
+            Code::new("X", "99TEST", "Image"),
+            ContentValue::Image(ImageRef {
+                sop_class_uid: String::new(),
+                sop_instance_uid: sop.into(),
+                frames: frames.to_vec(),
+                segment,
+                presentation: None,
+            }),
+        )
+    }
+
+    fn with_content(mut doc: SrDocument, items: Vec<ContentItem>) -> SrDocument {
+        // Nested one level down, as a TID 1500 group holds its references.
+        let group = ContentItem::container(
+            Relationship::Contains,
+            Code::new("G", "99TEST", "Group"),
+            items,
+        );
+        doc.root.children = vec![group];
+        doc
+    }
+
+    #[test]
+    fn a_report_on_segments_loads_their_seg_before_any_image() {
+        let study = StudySeries {
+            images: vec!["ct".into()],
+            segmentations: vec!["seg".into()],
+        };
+        let doc = with_content(
+            report(&[("ct", "ct.1"), ("seg", "seg.1"), ("other", "other.1")]),
+            vec![
+                image_item("ct.1", &[], None),
+                image_item("other.1", &[], Some(1)),
+                image_item("seg.1", &[], Some(2)),
+            ],
+        );
+        assert_eq!(
+            report_follow(&doc, &study),
+            Some(ReportFollow::Segmentation {
+                series_uid: "seg".into(),
+                sop_uid: "seg.1".into(),
+            }),
+            "the first segment reference of a SEG series of the study"
+        );
+    }
+
+    #[test]
+    fn a_report_on_images_shows_the_first_one() {
+        let study = StudySeries {
+            images: vec!["ct".into(), "mr".into()],
+            segmentations: vec!["seg".into()],
+        };
+        let doc = with_content(
+            report(&[("mr", "mr.4"), ("ct", "ct.2"), ("seg", "seg.1")]),
+            vec![
+                image_item("ct.2", &[3], None),
+                image_item("mr.4", &[], None),
+            ],
+        );
+        assert_eq!(
+            report_follow(&doc, &study),
+            Some(ReportFollow::Images {
+                series_uid: "ct".into(),
+                image: Some(("ct.2".into(), vec![3])),
+            })
+        );
+    }
+
+    #[test]
+    fn without_references_in_its_content_the_evidence_decides() {
+        let study = StudySeries {
+            images: vec!["ct".into()],
+            segmentations: vec!["seg".into()],
+        };
+        // A SEG of the evidence first, then an image series.
+        let doc = report(&[("ct", "ct.1"), ("seg", "seg.1")]);
+        assert_eq!(
+            report_follow(&doc, &study),
+            Some(ReportFollow::Segmentation {
+                series_uid: "seg".into(),
+                sop_uid: "seg.1".into(),
+            })
+        );
+        let doc = report(&[("elsewhere", "x.1"), ("ct", "ct.1")]);
+        assert_eq!(
+            report_follow(&doc, &study),
+            Some(ReportFollow::Images {
+                series_uid: "ct".into(),
+                image: None,
+            })
+        );
+        assert_eq!(
+            report_follow(&report(&[("elsewhere", "x.1")]), &study),
+            None
+        );
     }
 }

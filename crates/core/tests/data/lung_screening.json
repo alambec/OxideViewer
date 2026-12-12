@@ -12,7 +12,7 @@
           "value": "RID50151",
           "schemeDesignator": "RadLex",
           "meaning": "solid pulmonary nodule",
-          "rbgValues": [
+          "rgbValues": [
             120,
             240,
             130
@@ -22,7 +22,7 @@
           "value": "RID50153",
           "schemeDesignator": "RadLex",
           "meaning": "non-solid pulmonary nodule",
-          "rbgValues": [
+          "rgbValues": [
             120,
             230,
             230
@@ -32,7 +32,7 @@
           "value": "107",
           "schemeDesignator": "ParadimLungScreening2025",
           "meaning": "atypical cyst",
-          "rbgValues": [
+          "rgbValues": [
             230,
             75,
             50

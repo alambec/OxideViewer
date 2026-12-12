@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <title>OxideViewer by Alambec · Workflow builder</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <style>
       :root {
         --bg: #000;
@@ -436,7 +437,21 @@
         table-layout: fixed;
       }
       table.choices th.col-colour {
-        width: 48px;
+        width: 136px;
+      }
+      /* The colour picker and its text (hex or rgb), side by side. */
+      .colour-field {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+      }
+      .colour-field input.colour-text {
+        width: 92px;
+        min-width: 0;
+        padding: 3px 5px;
+      }
+      .colour-field input.colour-text[aria-invalid="true"] {
+        border-color: var(--danger);
       }
       table.choices th.col-code {
         width: 42%;
@@ -652,6 +667,9 @@
         overflow: hidden;
         clip: rect(0 0 0 0);
         white-space: nowrap;
+      }
+      .add-question-end {
+        margin-top: 12px;
       }
       .empty {
         color: var(--text-dim);
@@ -1002,6 +1020,9 @@
             <button type="button" class="primary" id="add-question" data-testid="builder-add-question" data-i18n="addQuestion"></button>
           </h2>
           <div id="questions"></div>
+          <div class="add-question-end">
+            <button type="button" class="primary" id="add-question-end" data-testid="builder-add-question-end" data-i18n="addQuestion"></button>
+          </div>
         </section>
 
         <section class="card guide" id="guide">
@@ -1152,6 +1173,7 @@
           answers: "Answers",
           answer: "Answer",
           colour: "Colour",
+          colourText: "#rrggbb, #rgb or rgb(r, g, b)",
           addAnswer: "+ Answer",
           up: "Move up",
           down: "Move down",
@@ -1160,6 +1182,8 @@
           conditions: "Shown only if…",
           conditionsNone: "Always shown.",
           addCondition: "+ Condition",
+          duplicate: "Duplicate",
+          duplicateHelp: "Copy this question and its answers just below it",
           conditionAnswered: "is answered",
           conditionsHelp: "Shown when any of these conditions holds (on questions above).",
           noQuestion: "No question yet: add one, or start from the example.",
@@ -1240,7 +1264,7 @@
 <tr><td><code>ConceptNameCodeSequence</code></td><td>The question as a code: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
 <tr><td><code>label</code></td><td>Optional text shown instead of the meaning.</td></tr>
 <tr><td><code>isSegmentationLabel</code></td><td><code>true</code> on exactly one question: its answer names the segment and gives its colour.</td></tr>
-<tr><td><code>choices</code></td><td>The answers: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, and for the label question <code>rbgValues</code> (sic): <code>[r, g, b]</code> from 0 to 255.</td></tr>
+<tr><td><code>choices</code></td><td>The answers: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, and for the label question <code>rgbValues</code>: <code>[r, g, b]</code> from 0 to 255.</td></tr>
 <tr><td><code>dependsOn</code></td><td>Optional pairs <code>["SCHEME-VALUE of a question", "SCHEME-VALUE of an answer"]</code>: the question is shown when one pair matches an answer given above.</td></tr>
 </table>
 <h3>Codes</h3>
@@ -1325,6 +1349,7 @@
           answers: "Réponses",
           answer: "Réponse",
           colour: "Couleur",
+          colourText: "#rrvvbb, #rvb ou rgb(r, v, b)",
           addAnswer: "+ Réponse",
           up: "Monter",
           down: "Descendre",
@@ -1333,6 +1358,8 @@
           conditions: "Affichée seulement si…",
           conditionsNone: "Toujours affichée.",
           addCondition: "+ Condition",
+          duplicate: "Dupliquer",
+          duplicateHelp: "Copier cette question et ses réponses juste en dessous",
           conditionAnswered: "a pour réponse",
           conditionsHelp: "Affichée quand l'une de ces conditions est vraie (sur des questions situées au-dessus).",
           noQuestion: "Aucune question : ajoutez-en une, ou partez de l'exemple.",
@@ -1413,7 +1440,7 @@
 <tr><td><code>ConceptNameCodeSequence</code></td><td>La question sous forme de code : <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
 <tr><td><code>label</code></td><td>Texte facultatif montré à la place du sens.</td></tr>
 <tr><td><code>isSegmentationLabel</code></td><td><code>true</code> sur exactement une question : sa réponse nomme le segment et donne sa couleur.</td></tr>
-<tr><td><code>choices</code></td><td>Les réponses : <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, et pour la question libellé <code>rbgValues</code> (sic) : <code>[r, g, b]</code> de 0 à 255.</td></tr>
+<tr><td><code>choices</code></td><td>Les réponses : <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>, et pour la question libellé <code>rgbValues</code> : <code>[r, g, b]</code> de 0 à 255.</td></tr>
 <tr><td><code>dependsOn</code></td><td>Paires facultatives <code>["SCHÉMA-VALEUR d'une question", "SCHÉMA-VALEUR d'une réponse"]</code> : la question est affichée quand une paire correspond à une réponse donnée au-dessus.</td></tr>
 </table>
 <h3>Codes</h3>
@@ -1498,6 +1525,7 @@
           answers: "Antworten",
           answer: "Antwort",
           colour: "Farbe",
+          colourText: "#rrggbb, #rgb oder rgb(r, g, b)",
           addAnswer: "+ Antwort",
           up: "Nach oben",
           down: "Nach unten",
@@ -1506,6 +1534,8 @@
           conditions: "Nur angezeigt, wenn…",
           conditionsNone: "Immer angezeigt.",
           addCondition: "+ Bedingung",
+          duplicate: "Duplizieren",
+          duplicateHelp: "Diese Frage und ihre Antworten direkt darunter kopieren",
           conditionAnswered: "hat die Antwort",
           conditionsHelp: "Angezeigt, wenn eine dieser Bedingungen erfüllt ist (für weiter oben stehende Fragen).",
           noQuestion: "Noch keine Frage: Fügen Sie eine hinzu oder beginnen Sie mit dem Beispiel.",
@@ -1586,7 +1616,7 @@
 <tr><td><code>ConceptNameCodeSequence</code></td><td>Die Frage als Code: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
 <tr><td><code>label</code></td><td>Optionaler Text, der statt der Bedeutung angezeigt wird.</td></tr>
 <tr><td><code>isSegmentationLabel</code></td><td><code>true</code> bei genau einer Frage: Ihre Antwort benennt das Segment und gibt seine Farbe vor.</td></tr>
-<tr><td><code>choices</code></td><td>Die Antworten: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code> und für die Beschriftungsfrage <code>rbgValues</code> (sic): <code>[r, g, b]</code> von 0 bis 255.</td></tr>
+<tr><td><code>choices</code></td><td>Die Antworten: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code> und für die Beschriftungsfrage <code>rgbValues</code>: <code>[r, g, b]</code> von 0 bis 255.</td></tr>
 <tr><td><code>dependsOn</code></td><td>Optionale Paare <code>["SCHEMA-WERT einer Frage", "SCHEMA-WERT einer Antwort"]</code>: Die Frage wird angezeigt, wenn ein Paar einer weiter oben gegebenen Antwort entspricht.</td></tr>
 </table>
 <h3>Codes</h3>
@@ -1784,7 +1814,7 @@
           if (q.label.trim()) item.label = q.label.trim();
           item.choices = q.choices.map((c) => {
             const choice = { value: c.value, schemeDesignator: c.scheme, meaning: c.meaning.trim() };
-            if (q.isLabel && c.colour) choice.rbgValues = hexToRgb(c.colour);
+            if (q.isLabel && c.colour) choice.rgbValues = hexToRgb(c.colour);
             return choice;
           });
           const pairs = q.conditions
@@ -1807,6 +1837,22 @@
       function hexToRgb(hex) {
         const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
         return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
+      }
+      // A colour typed as text: `#rrggbb`, `#rgb` (the `#` optional),
+      // `rgb(r, g, b)` or `r, g, b` (0–255, spaces or commas); its `#rrggbb`,
+      // else null.
+      function parseColour(text) {
+        const t = String(text || "").trim().toLowerCase();
+        let m = /^#?([0-9a-f]{6})$/.exec(t);
+        if (m) return "#" + m[1];
+        m = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(t);
+        if (m) return "#" + m[1] + m[1] + m[2] + m[2] + m[3] + m[3];
+        m = /^(?:rgb\s*\(\s*)?(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)?$/.exec(t);
+        if (m && (t.startsWith("rgb") === t.endsWith(")"))) {
+          const rgb = [m[1], m[2], m[3]].map(Number);
+          if (rgb.every((v) => v <= 255)) return rgbToHex(rgb);
+        }
+        return null;
       }
       function rgbToHex(rgb) {
         if (!Array.isArray(rgb) || rgb.length !== 3) return "";
@@ -2434,10 +2480,55 @@
         syncCodeButtons();
       }
 
+      // The colour of answer `c`: the browser's picker, and the same colour
+      // as text, which takes hex or rgb (`parseColour`); each follows the
+      // other, a text that is no colour is marked and changes nothing.
+      function colourField(c) {
+        const picker = el("input", {
+          type: "color",
+          value: c.colour || "#888888",
+          "data-testid": "builder-choice-colour",
+          oninput: (ev) => {
+            c.colour = ev.target.value;
+            text.value = c.colour;
+            text.removeAttribute("aria-invalid");
+            changed(false);
+          },
+        });
+        const text = el("input", {
+          class: "mono colour-text",
+          value: c.colour || "",
+          placeholder: "#888888",
+          title: t("colourText"),
+          "aria-label": t("colourText"),
+          spellcheck: "false",
+          "data-testid": "builder-choice-colour-text",
+          oninput: (ev) => {
+            const hex = parseColour(ev.target.value);
+            if (hex) {
+              text.removeAttribute("aria-invalid");
+              c.colour = hex;
+              picker.value = hex;
+              changed(false);
+            } else {
+              text.setAttribute("aria-invalid", "true");
+            }
+          },
+          onchange: () => {
+            // Left: written back as the colour kept.
+            text.value = c.colour || "";
+            text.removeAttribute("aria-invalid");
+          },
+        });
+        return el("div", { class: "colour-field" }, picker, text);
+      }
+
       function renderQuestions() {
         resolveCodes();
         const box = $("#questions");
         box.replaceChildren();
+        // The second « + Question » only under questions.
+        $("#add-question-end").parentElement.hidden = !model.questions.length;
         if (!model.questions.length) {
           box.append(el("p", { class: "empty", text: t("noQuestion") }));
           return;
@@ -2466,19 +2557,7 @@
                   "tr",
                   { "data-testid": "builder-choice" },
                   q.isLabel
-                    ? el(
-                        "td",
-                        { class: "narrow" },
-                        el("input", {
-                          type: "color",
-                          value: c.colour || "#888888",
-                          "data-testid": "builder-choice-colour",
-                          oninput: (ev) => {
-                            c.colour = ev.target.value;
-                            changed(false);
-                          },
-                        })
-                      )
+                    ? el("td", { class: "narrow" }, colourField(c))
                     : null,
                   el(
                     "td",
@@ -2550,6 +2629,14 @@
                   q.conditions.push({ question: target.id, choice: (target.choices[0] || {}).id || "" });
                   changed();
                 },
+              }),
+              el("button", {
+                type: "button",
+                class: "ghost",
+                text: t("duplicate"),
+                title: t("duplicateHelp"),
+                "data-testid": "builder-duplicate-question",
+                onclick: () => duplicateQuestion(qi),
               })
             ),
             q.conditions.map((d, di) => {
@@ -2702,6 +2789,24 @@
             )
           );
         });
+      }
+
+      // A copy of question `qi` (text, code, answers with their colours and
+      // codes, conditions) put just below it, under new ids: the conditions of
+      // other questions keep pointing to the original. It never names the
+      // segment (only one question does); automatic codes are made unique
+      // again by resolveCodes, a chosen code stays and is said duplicated.
+      function duplicateQuestion(qi) {
+        const q = model.questions[qi];
+        const copy = {
+          ...q,
+          id: id(),
+          isLabel: false,
+          choices: q.choices.map((c) => ({ ...c, id: id() })),
+          conditions: q.conditions.map((d) => ({ ...d })),
+        };
+        model.questions.splice(qi + 1, 0, copy);
+        changed();
       }
 
       // Conditions left pointing to a question below (after a move) or to
@@ -2884,7 +2989,7 @@
               value: String(c.value || ""),
               scheme: String(c.schemeDesignator || ""),
               auto: false,
-              colour: rgbToHex(c.rbgValues),
+              colour: rgbToHex(c.rgbValues),
             })),
             conditions: [],
             dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn : [],
@@ -3040,12 +3145,15 @@
         renderWorkflowFields();
         renderQuestions();
       });
-      $("#add-question").addEventListener("click", () => {
-        model.questions.push(emptyQuestion(!model.questions.some((q) => q.isLabel)));
-        changed();
-        const inputs = document.querySelectorAll('[data-testid="builder-question-meaning"]');
-        if (inputs.length) inputs[inputs.length - 1].focus();
-      });
+      // « + Question » in the card's title, and again under the last question.
+      for (const button of ["#add-question", "#add-question-end"]) {
+        $(button).addEventListener("click", () => {
+          model.questions.push(emptyQuestion(!model.questions.some((q) => q.isLabel)));
+          changed();
+          const inputs = document.querySelectorAll('[data-testid="builder-question-meaning"]');
+          if (inputs.length) inputs[inputs.length - 1].focus();
+        });
+      }
       $("#example").addEventListener("click", () => {
         model = example();
         tryAnswers = {};

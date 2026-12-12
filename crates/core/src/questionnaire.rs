@@ -9,7 +9,7 @@
 //!   "ConceptNameCodeSequence": {"value": "121071", "schemeDesignator": "DCM", "meaning": "Finding"},
 //!   "label": "Constat (optional text shown instead of the meaning)",
 //!   "isSegmentationLabel": true,
-//!   "choices": [{"value": "…", "schemeDesignator": "SCT", "meaning": "…", "rbgValues": [255, 0, 0]}],
+//!   "choices": [{"value": "…", "schemeDesignator": "SCT", "meaning": "…", "rgbValues": [255, 0, 0]}],
 //!   "dependsOn": [["DCM-121071", "SCT-…"]]
 //! }]
 //! ```
@@ -105,7 +105,7 @@ impl Questionnaire {
                 .map(|c| {
                     c.iter()
                         .filter_map(|choice| {
-                            let color = choice.get("rbgValues").and_then(|rgb| {
+                            let color = choice.get("rgbValues").and_then(|rgb| {
                                 let v: Vec<u8> = rgb
                                     .as_array()?
                                     .iter()
@@ -535,9 +535,9 @@ mod tests {
                 "label": "Constat",
                 "isSegmentationLabel": true,
                 "choices": [
-                    {"value": "N/A", "schemeDesignator": "LOCAL", "meaning": "Non renseigné", "rbgValues": [128, 128, 128]},
-                    {"value": "786838002", "schemeDesignator": "SCT", "meaning": "Pulmonary nodule", "rbgValues": [255, 0, 0]},
-                    {"value": "85856004", "schemeDesignator": "SCT", "meaning": "Cyst", "rbgValues": [0, 0, 255]}
+                    {"value": "N/A", "schemeDesignator": "LOCAL", "meaning": "Non renseigné", "rgbValues": [128, 128, 128]},
+                    {"value": "786838002", "schemeDesignator": "SCT", "meaning": "Pulmonary nodule", "rgbValues": [255, 0, 0]},
+                    {"value": "85856004", "schemeDesignator": "SCT", "meaning": "Cyst", "rgbValues": [0, 0, 255]}
                 ]
             },
             {

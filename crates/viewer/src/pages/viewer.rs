@@ -133,8 +133,8 @@ use crate::rtstruct::{
 use crate::seg_source::{SegInstance, SegLoads, SegProgress, SegStep};
 use crate::sr_documents::SrDocuments;
 use crate::sr_links::{
-    Highlight, LinkClick, LinkState, Lookup, StudySeries, image_outline, link_state, panel_cell_of,
-    report_cell, slice_of, slide_centre, target_cell, world_slice,
+    Highlight, LinkClick, LinkState, Lookup, ReportFollow, StudySeries, image_outline, link_state,
+    panel_cell_of, report_cell, report_follow, slice_of, slide_centre, target_cell, world_slice,
 };
 use crate::studies::{LookedUp, OpenStudies, StudyNotice, admit, requested};
 use crate::trace::{KeyEffect, Trace, apply_key, trace_key};
@@ -2443,6 +2443,10 @@ fn ViewerWorkspace(
                 .any(|s| s.series_uid == uid && is_document_series(s))
         })
     };
+    // A report (SR series): opened, it loads what it is about.
+    let is_report_uid = move |uid: &str| {
+        series.with_untracked(|list| list.iter().any(|s| s.series_uid == uid && is_sr_series(s)))
+    };
     // Waveforms (ECG, audio…) open like documents, in their own kind of cell.
     let is_waveform_uid = move |uid: &str| {
         series.with_untracked(|list| {
@@ -3580,6 +3584,14 @@ fn ViewerWorkspace(
             }
         }
     };
+    // Opening a series loads what it refers to, then what that refers to
+    // (the parents of the series tree, `series_tree`): a report (SR) what it
+    // is about (`sr_links::report_follow`: a SEG, which brings its series, or
+    // images), a plan its structure set (by SOP), which brings its CT. A SEG,
+    // an RTSTRUCT, a PR, a PET or a dose already bring their series. Set
+    // further down, where what they need is defined.
+    let follow_report = StoredValue::new(None::<Callback<String>>);
+    let plan_structures = StoredValue::new(None::<Callback<String>>);
     let open_plan = {
         let load_plan = load_plan.clone();
         move |plan_series: String| {
@@ -3587,7 +3599,15 @@ fn ViewerWorkspace(
             panel_collapsed.set(false);
             let load = load_plan(plan_series, None);
             leptos::task::spawn_local(async move {
-                load.await;
+                // Its structure set, unless loaded already, then its CT.
+                let set = load
+                    .await
+                    .and_then(|p| p.plan.referenced_structure_set.clone());
+                if let Some(set) = set.filter(|sop| structure_sets.get(sop).is_none())
+                    && let Some(Some(load)) = plan_structures.try_get_value()
+                {
+                    load.run(set);
+                }
             });
         }
     };
@@ -3626,6 +3646,7 @@ fn ViewerWorkspace(
             let visible = layout.get_untracked().cells();
             let cell = assignments
                 .with_untracked(|a| report_cell(a, visible, is_document_uid, active_cell));
+            let report = is_report_uid(&series_uid).then(|| series_uid.clone());
             match cell {
                 Some(cell) => assign(cell, series_uid),
                 None if visible == 1 => {
@@ -3633,6 +3654,11 @@ fn ViewerWorkspace(
                     assign(1, series_uid);
                 }
                 None => assign(active_cell, series_uid),
+            }
+            if let Some(report) = report
+                && let Some(Some(follow)) = follow_report.try_get_value()
+            {
+                follow.run(report);
             }
         }
     });
@@ -3903,6 +3929,8 @@ fn ViewerWorkspace(
     // SEG series being loaded, for their loading bars.
     let seg_loads = SegLoads::new();
     let seg_busy = RwSignal::new(false);
+    // Whether measurements are being saved or loaded (`sr_status` below).
+    let sr_busy = RwSignal::new(false);
     // « Affiner… » (BF-30): the dialog of the read-only layer it was pressed on, with the
     // store of its series and the descriptions of the source SEG and of that series. The
     // rules and the work are in `seg_derive`; the changes and the comparison of the
@@ -5638,6 +5666,9 @@ fn ViewerWorkspace(
                         return;
                     }
                 };
+                // Loaded before this request (not by a load it waited for,
+                // which says how it went itself).
+                let loaded_before = layer_of(&sop).is_some();
                 let result = load_seg_once(
                     segs_loading,
                     &sop,
@@ -5676,11 +5707,13 @@ fn ViewerWorkspace(
                             store.active_segmentation().set(seg.id());
                         }
                         seg.shown().set(true);
-                        let name = seg.name().get_untracked();
-                        seg_status.try_set(Some(Ok(trf(
-                            "Segmentation déjà chargée : « {name} ».",
-                            &[("name", name)],
-                        ))));
+                        if loaded_before {
+                            let name = seg.name().get_untracked();
+                            seg_status.try_set(Some(Ok(trf(
+                                "Segmentation déjà chargée : « {name} ».",
+                                &[("name", name)],
+                            ))));
+                        }
                         (store, seg)
                     }),
                 };
@@ -5714,6 +5747,110 @@ fn ViewerWorkspace(
     reload_seg.set_value(Some(Callback::new({
         let load_seg = load_seg.clone();
         move |(uid, sop): (String, String)| load_seg(uid, false, Some(sop))
+    })));
+
+    // A report opened (double-click, drop) loads what it is about once its
+    // document is read, in an image cell (the report stays): the SEG of its
+    // segments over the series it lies on (which that SEG brings, `load_seg`;
+    // nothing if loaded already), else the image series it names, at its
+    // first image unless shown already (`sr_links::report_follow`). A later
+    // opening wins.
+    let report_follows = StoredValue::new(0u64);
+    follow_report.set_value(Some(Callback::new({
+        let (client, store_for, load_seg) = (client.clone(), store_for.clone(), load_seg.clone());
+        let layer_of = layer_of.clone();
+        move |sr_series_uid: String| {
+            let Some(study_uid) = studies.study_of(&sr_series_uid) else {
+                return;
+            };
+            report_follows.update_value(|n| *n += 1);
+            let generation = report_follows.get_value();
+            let report = sr_documents.open(&client, &study_uid, &sr_series_uid);
+            let (store_for, load_seg, layer_of) =
+                (store_for.clone(), load_seg.clone(), layer_of.clone());
+            leptos::task::spawn_local(async move {
+                let current = move || report_follows.try_get_value() == Some(generation);
+                // The document of the instance shown (the newest), once read.
+                let mut doc = None;
+                for _ in 0..2400 {
+                    if !current() {
+                        return;
+                    }
+                    match report.document().try_get_untracked() {
+                        Some(Some(Ok(read))) => {
+                            doc = Some(read);
+                            break;
+                        }
+                        Some(Some(Err(_))) | None => return,
+                        Some(None) => sleep(50).await,
+                    }
+                }
+                let Some(doc) = doc else {
+                    return;
+                };
+                let Some(study) = series.try_with_untracked(|list| {
+                    let uids = |keep: fn(&SeriesSummary) -> bool| {
+                        list.iter()
+                            .filter(|s| keep(s))
+                            .map(|s| s.series_uid.clone())
+                            .collect()
+                    };
+                    StudySeries {
+                        images: uids(is_image_series),
+                        segmentations: uids(|s| s.modality.trim() == "SEG"),
+                    }
+                }) else {
+                    return;
+                };
+                match report_follow(&doc, &study) {
+                    Some(ReportFollow::Segmentation {
+                        series_uid,
+                        sop_uid,
+                    }) => {
+                        // Loaded already, or a SEG or a report being loaded (a SEG
+                        // card, « Charger les mesures »): left to that load.
+                        let loading = segs_loading
+                            .try_with_value(|l| l.contains(&sop_uid))
+                            .unwrap_or(true)
+                            || seg_busy.try_get_untracked() != Some(false)
+                            || sr_busy.try_get_untracked() != Some(false);
+                        if loading || layer_of(&sop_uid).is_some() {
+                            return;
+                        }
+                        // `load_seg` shows its series in the active cell.
+                        active.try_set(cell_for(&series_uid));
+                        load_seg(series_uid, true, Some(sop_uid));
+                    }
+                    Some(ReportFollow::Images { series_uid, image }) => {
+                        // Already shown: its view is kept.
+                        let cell = cell_for(&series_uid);
+                        let shown = assignments.try_with_untracked(|a| {
+                            a[cell].as_deref() == Some(series_uid.as_str())
+                        }) != Some(false);
+                        if shown {
+                            return;
+                        }
+                        assign(cell, series_uid.clone());
+                        let Some((sop, frames)) = image else {
+                            return;
+                        };
+                        let Ok(stack) = wait_stack(&store_for(&series_uid)).await else {
+                            return;
+                        };
+                        let shown = assignments.try_with_untracked(|a| {
+                            a[cell].as_deref() == Some(series_uid.as_str())
+                        }) == Some(true);
+                        if current()
+                            && shown
+                            && let Some(slice) = slice_of(&stack, &sop, &frames)
+                        {
+                            states[cell].try_update(|s| s.show_slice(slice, stack.len()));
+                        }
+                    }
+                    None => {}
+                }
+            });
+        }
     })));
     let on_open_seg = Callback::new(move |uid: String| load_seg(uid, true, None));
 
@@ -7337,7 +7474,6 @@ fn ViewerWorkspace(
     });
     // Outcome of the last save or load of measurements, and whether one runs.
     let sr_status = RwSignal::new(None::<Result<String, String>>);
-    let sr_busy = RwSignal::new(false);
     // The same for the key images (BF-26): saved as KOS, read back from KO
     // series, jumped to (`ko-status`).
     let ko_status = RwSignal::new(None::<Result<String, String>>);
@@ -10503,7 +10639,7 @@ fn ViewerWorkspace(
         let client = client.clone();
         let load_rtstruct = load_rtstruct.clone();
         move |set_sop: String| {
-            let cell = active.get_untracked().min(MAX_CELLS - 1);
+            let active_cell = active.get_untracked().min(MAX_CELLS - 1);
             // Looked for in the study of the plan that references it.
             let Some(study_uid) = plans.list().with_untracked(|l| {
                 l.iter()
@@ -10534,6 +10670,16 @@ fn ViewerWorkspace(
                         return fail(trf("RTSTRUCT indisponible : {e}", &[("e", e.to_string())]));
                     }
                 };
+                // An image cell: a report shown in the active one stays.
+                let shows_document = assignments
+                    .try_with_untracked(|a| a[active_cell].clone())
+                    .flatten()
+                    .is_some_and(|uid| is_document_uid(&uid));
+                let cell = if shows_document {
+                    cell_for(&location.series_uid)
+                } else {
+                    active_cell
+                };
                 let Some(set) =
                     load_rtstruct(cell, location.series_uid, Some(set_sop), false).await
                 else {
@@ -10560,6 +10706,7 @@ fn ViewerWorkspace(
             });
         }
     });
+    plan_structures.set_value(Some(on_plan_structures));
     // The name of a beam clicked in a 3D cell: that beam chosen in the
     // « Plan » tab, shown.
     let on_select_beam = Callback::new(move |(sop, number): (String, Option<i32>)| {
@@ -11361,7 +11508,13 @@ fn ViewerWorkspace(
                                 } else if is_pr_uid(&uid) {
                                     open_presentation(i, uid);
                                 } else {
+                                    let report = is_report_uid(&uid).then(|| uid.clone());
                                     assign(i, uid);
+                                    if let Some(report) = report
+                                        && let Some(Some(follow)) = follow_report.try_get_value()
+                                    {
+                                        follow.run(report);
+                                    }
                                 }
                             }
                         }

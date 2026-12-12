@@ -1986,7 +1986,7 @@ mod tests {
             "isSegmentationLabel": true,
             "choices": [
                 {"value": "0", "schemeDesignator": "L", "meaning": "N/A"},
-                {"value": "1", "schemeDesignator": "L", "meaning": "Nodule", "rbgValues": [1, 2, 3]}
+                {"value": "1", "schemeDesignator": "L", "meaning": "Nodule", "rgbValues": [1, 2, 3]}
             ]
         }]))
         .unwrap();
