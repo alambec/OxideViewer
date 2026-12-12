@@ -11560,7 +11560,8 @@ fn ViewerWorkspace(
                 >
                     {panel_toggle_icon()}
                 </button>
-                <div class="tab-picker">
+                // No tab yet (nothing to show, the panel says what will appear): no menu.
+                <div class="tab-picker" hidden=move || shown_tab().is_none()>
                 <button
                     class="tab-current"
                     data-testid="tab-picker"
@@ -11571,10 +11572,7 @@ fn ViewerWorkspace(
                     on:wheel=on_tabs_wheel
                 >
                     <span class="tab-current-label" data-testid="tab-picker-label">
-                        {move || match shown_tab() {
-                            Some(tab) => tab_label(tab),
-                            None => tr("Panneau").to_owned(),
-                        }}
+                        {move || shown_tab().map(tab_label).unwrap_or_default()}
                     </span>
                     {move || (shown_tab() == Some(PanelTab::Measurements) && !key_images.is_empty()).then(|| view! {
                         <span class="tab-key-count">{format!(" ★ {}", key_images.len())}</span>

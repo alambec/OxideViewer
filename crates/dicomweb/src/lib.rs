@@ -306,11 +306,26 @@ impl DicomWebClient {
         study_uid: &str,
         series_uid: &str,
     ) -> Result<Option<InstanceSummary>, DicomWebError> {
+        self.first_instance_with(study_uid, series_uid, "").await
+    }
+
+    /// As [`DicomWebClient::first_instance`], with the extra attributes `includefield` names
+    /// (hexadecimal tags, comma separated): what a series refers to, its frame of reference.
+    pub async fn first_instance_with(
+        &self,
+        study_uid: &str,
+        series_uid: &str,
+        includefield: &str,
+    ) -> Result<Option<InstanceSummary>, DicomWebError> {
         let mut url = self.url(
             &self.config.qido_root,
             &format!("studies/{study_uid}/series/{series_uid}/instances"),
         )?;
         url.query_pairs_mut().append_pair("limit", "1");
+        if !includefield.is_empty() {
+            url.query_pairs_mut()
+                .append_pair("includefield", includefield);
+        }
         let items = self.get_json_array(url).await?;
         items
             .first()

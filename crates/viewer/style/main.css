@@ -2503,6 +2503,10 @@ button.icon.status-close:hover {
   min-width: 0;
 }
 
+.right-panel .tab-picker[hidden] {
+  display: none;
+}
+
 .right-panel .tab-current {
   display: flex;
   align-items: center;
@@ -6572,6 +6576,88 @@ button.disclaimer-lang.active {
   flex-direction: column;
   gap: 2px;
   color: var(--accent);
+}
+
+/* Series drawn as an icon (series_panel.rs, `thumbnail_icon`; OT when its image cannot be drawn,
+   a document whatever its modality): the modality above a picture of
+   assets/thumbnails/, the forge of the logo (its slice, steel, oxide heated to white). The
+   pictures are copied to thumbnails/ beside this style sheet, so the relative URLs hold under any
+   base path. */
+.series-card .thumbnail.icon-thumbnail {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.series-card .thumbnail.icon-thumbnail span:first-child {
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.series-card .thumbnail-icon {
+  width: 74%;
+  aspect-ratio: 64 / 56;
+  background: center / contain no-repeat;
+}
+
+.series-panel.compact .series-card .thumbnail.icon-thumbnail {
+  gap: 1px;
+}
+
+.series-panel.compact .series-card .thumbnail.icon-thumbnail span:first-child {
+  font-size: 8px;
+}
+
+.thumbnail-icon.rtstruct {
+  background-image: url("thumbnails/rtstruct.svg");
+}
+
+.thumbnail-icon.seg {
+  background-image: url("thumbnails/seg.svg");
+}
+
+.thumbnail-icon.rtplan {
+  background-image: url("thumbnails/rtplan.svg");
+}
+
+.thumbnail-icon.rtdose {
+  background-image: url("thumbnails/rtdose.svg");
+}
+
+.thumbnail-icon.sr {
+  background-image: url("thumbnails/sr.svg");
+}
+
+.thumbnail-icon.pt {
+  background-image: url("thumbnails/pt.svg");
+}
+
+.thumbnail-icon.nm {
+  background-image: url("thumbnails/nm.svg");
+}
+
+.thumbnail-icon.ko {
+  background-image: url("thumbnails/ko.svg");
+}
+
+.thumbnail-icon.pr {
+  background-image: url("thumbnails/pr.svg");
+}
+
+.thumbnail-icon.ann {
+  background-image: url("thumbnails/ann.svg");
+}
+
+.thumbnail-icon.doc {
+  background-image: url("thumbnails/doc.svg");
+}
+
+.thumbnail-icon.reg {
+  background-image: url("thumbnails/reg.svg");
+}
+
+.thumbnail-icon.ot {
+  background-image: url("thumbnails/ot.svg");
 }
 
 /* The word above the tracing: the tags button covers the bottom left corner. */

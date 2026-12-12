@@ -6,8 +6,11 @@
 //! What a series refers to is read from one of its instances by QIDO, asking only for the
 //! sequence holding the reference (`includefield`, [`reference_fields`]): the series it names
 //! ([`Reference::Series`]), or an instance whose series is then looked up
-//! ([`Reference::Instance`]: a plan names its structure set, a dose its plan). Pure, tested
-//! natively; the panel fetches.
+//! ([`Reference::Instance`]: a plan names its structure set, a dose its plan). A PET or an NM
+//! series, which names nothing, goes under the CT (else the MR) of its frame of reference, as
+//! its fusion would ([`frame_parent`]; an RT Dose that names no plan too): the frame of
+//! reference of each such series is read from its first instance. Pure, tested natively; the
+//! panel fetches.
 
 use std::collections::{HashMap, HashSet};
 
@@ -59,6 +62,68 @@ fn first_instance_in(items: &[DicomJson]) -> Option<String> {
         .find_map(|item| item.str(tags::REFERENCED_SOP_INSTANCE_UID))
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
+}
+
+/// Whether the frame of reference of a series of `modality` is read: the functional series
+/// placed under an anatomical one of their frame, and the anatomical ones (CT, MR).
+pub fn reads_frame(modality: &str) -> bool {
+    matches!(
+        modality.trim().to_ascii_uppercase().as_str(),
+        "CT" | "MR" | "PT" | "NM" | "RTDOSE"
+    )
+}
+
+/// The series `child` (a PET, an NM, or an RT Dose that names no plan) goes under: the CT of
+/// its study and frame of reference (`frames`: series → Frame of Reference UID), else its MR;
+/// among several, the one of more images, then the smaller number (as a fusion's base).
+pub fn frame_parent(
+    child: &SeriesSummary,
+    series: &[SeriesSummary],
+    frames: &HashMap<String, String>,
+) -> Option<String> {
+    if !matches!(
+        child.modality.trim().to_ascii_uppercase().as_str(),
+        "PT" | "NM" | "RTDOSE"
+    ) {
+        return None;
+    }
+    let frame = frames.get(&child.series_uid)?;
+    let rank = |m: &str| match m.trim().to_ascii_uppercase().as_str() {
+        "CT" => Some(0),
+        "MR" => Some(1),
+        _ => None,
+    };
+    series
+        .iter()
+        .filter(|s| s.study_uid == child.study_uid && s.series_uid != child.series_uid)
+        .filter(|s| frames.get(&s.series_uid) == Some(frame))
+        .filter_map(|s| Some((rank(&s.modality)?, s)))
+        .min_by_key(|(rank, s)| {
+            (
+                *rank,
+                std::cmp::Reverse(s.num_instances.unwrap_or(0)),
+                s.series_number.unwrap_or(i32::MAX),
+            )
+        })
+        .map(|(_, s)| s.series_uid.clone())
+}
+
+/// The parent of each series: what it refers to (`references`), else the anatomical series
+/// of its frame of reference ([`frame_parent`]).
+pub fn parents(
+    series: &[SeriesSummary],
+    references: &HashMap<String, String>,
+    frames: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let mut out = references.clone();
+    for s in series {
+        if !out.contains_key(&s.series_uid)
+            && let Some(p) = frame_parent(s, series, frames)
+        {
+            out.insert(s.series_uid.clone(), p);
+        }
+    }
+    out
 }
 
 /// What an instance of a series of `modality` (QIDO attributes `ds`) refers to: the first
@@ -233,6 +298,71 @@ mod tests {
             ]
         );
         assert!(nest(&[], &parents).is_empty());
+    }
+
+    fn image(uid: &str, modality: &str, images: u32, number: i32) -> SeriesSummary {
+        SeriesSummary {
+            series_uid: uid.into(),
+            study_uid: "s".into(),
+            modality: modality.into(),
+            num_instances: Some(images),
+            series_number: Some(number),
+            ..SeriesSummary::default()
+        }
+    }
+
+    #[test]
+    fn a_pet_goes_under_the_ct_of_its_frame_and_its_seg_under_it() {
+        // An IDC PET/CT: the SEG names the PET, the PET names nothing; PET and CT share a frame.
+        let list = [
+            image("seg", "SEG", 1, 300),
+            image("pt", "PT", 300, 3),
+            image("ct", "CT", 300, 4),
+            image("mr", "MR", 40, 5),
+            image("other-ct", "CT", 10, 6),
+            image("dose", "RTDOSE", 1, 7),
+        ];
+        let frames = map(&[
+            ("pt", "F"),
+            ("ct", "F"),
+            ("mr", "F"),
+            ("other-ct", "G"),
+            ("dose", "F"),
+        ]);
+        let references = map(&[("seg", "pt")]);
+        let all = parents(&list, &references, &frames);
+        assert_eq!(all.get("pt").map(String::as_str), Some("ct"));
+        assert_eq!(all.get("seg").map(String::as_str), Some("pt"));
+        // A dose naming no plan goes under the CT of its frame too; an MR or a CT never.
+        assert_eq!(all.get("dose").map(String::as_str), Some("ct"));
+        assert!(!all.contains_key("mr") && !all.contains_key("ct"));
+        assert_eq!(
+            uids(&list, &nest(&list, &all)),
+            [
+                ("ct".into(), 0),
+                ("pt".into(), 1),
+                ("seg".into(), 2),
+                ("dose".into(), 1),
+                ("mr".into(), 0),
+                ("other-ct".into(), 0),
+            ]
+        );
+        // Without a CT of its frame, under the MR; without either, at the top.
+        let no_ct = [image("pt", "PT", 300, 3), image("mr", "MR", 40, 5)];
+        assert_eq!(
+            frame_parent(&no_ct[0], &no_ct, &frames).as_deref(),
+            Some("mr")
+        );
+        assert_eq!(frame_parent(&no_ct[0], &no_ct[..1], &frames), None);
+        // The CT of more images wins.
+        let two = [
+            image("pt", "PT", 300, 3),
+            image("small", "CT", 2, 1),
+            image("big", "CT", 200, 9),
+        ];
+        let frames = map(&[("pt", "F"), ("small", "F"), ("big", "F")]);
+        assert_eq!(frame_parent(&two[0], &two, &frames).as_deref(), Some("big"));
+        assert!(reads_frame("pt") && reads_frame("CT") && !reads_frame("SEG"));
     }
 
     fn ds(value: serde_json::Value) -> DicomJson {

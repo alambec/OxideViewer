@@ -307,6 +307,8 @@ fn Thumbnail(
     series_uid: String,
     /// Frames settled and frames to load, while the series loads.
     progress: Signal<Option<(usize, usize)>>,
+    /// Icon and word shown in place of the image when it cannot be drawn.
+    fallback: Option<(&'static str, String)>,
 ) -> impl IntoView {
     let client = expect_context::<DicomWebClient>();
     let frame = LocalResource::new(move || {
@@ -320,7 +322,45 @@ fn Thumbnail(
         }
     });
     let side = (THUMBNAIL_PX * 2).to_string();
-    let bar = move || {
+    let canvas = move || {
+        view! {
+            <canvas
+                class="thumbnail"
+                node_ref=canvas_ref
+                width=side.clone()
+                height=side.clone()
+                data-testid="series-thumbnail"
+                data-rendered=move || rendered.get().to_string()
+                // Why it stays empty (a refused transcoding…).
+                title=move || frame.with(|r| r.as_ref().and_then(|r| r.as_ref().err().cloned()))
+            ></canvas>
+        }
+    };
+    let picture = match fallback {
+        // The canvas until the image is known not to come, then the icon (a memo: the canvas
+        // is made once).
+        Some((icon, word)) => {
+            let failed = Memo::new(move |_| frame.with(|r| matches!(r, Some(Err(_)))));
+            (move || {
+                if failed.get() {
+                    icon_tile(icon, &word).into_any()
+                } else {
+                    canvas().into_any()
+                }
+            })
+            .into_any()
+        }
+        None => canvas().into_any(),
+    };
+    view! {
+        {picture}
+        {download_bar(progress)}
+    }
+}
+
+/// The download of an opened series, at the bottom of its thumbnail.
+fn download_bar(progress: Signal<Option<(usize, usize)>>) -> impl IntoView {
+    move || {
         let (settled, total) = progress.get()?;
         let percent = (settled * 100).checked_div(total).unwrap_or(0);
         Some(view! {
@@ -341,19 +381,52 @@ fn Thumbnail(
                 <div class="load-progress-fill" style:width=format!("{percent}%")></div>
             </div>
         })
-    };
+    }
+}
+
+/// Picture of the series panel's tile of a modality drawn as an icon rather than an image or a
+/// word: the file stem in `assets/thumbnails/` (copied to `thumbnails/` beside the style sheet,
+/// whose `.thumbnail-icon.<stem>` rule draws it). RT Dose, PET and NM series are images, but
+/// their middle frame in grey says little: they get their icon too. Other images (OT included)
+/// keep their picture, [`OTHER_ICON`] standing in when it cannot be drawn.
+fn thumbnail_icon(modality: &str) -> Option<&'static str> {
+    match modality.trim() {
+        "RTSTRUCT" => Some("rtstruct"),
+        "SEG" => Some("seg"),
+        "RTPLAN" => Some("rtplan"),
+        "RTDOSE" => Some("rtdose"),
+        "SR" => Some("sr"),
+        "PT" => Some("pt"),
+        "NM" => Some("nm"),
+        "KO" => Some("ko"),
+        "PR" => Some("pr"),
+        "ANN" => Some("ann"),
+        "DOC" => Some(DOC_ICON),
+        "REG" => Some("reg"),
+        _ => None,
+    }
+}
+
+/// Icon of an encapsulated document, whatever its modality says (a PDF stored as OT).
+const DOC_ICON: &str = "doc";
+
+/// Icon of an OT series whose image cannot be drawn (no pixel data, a refused frame).
+const OTHER_ICON: &str = "ot";
+
+/// The tile of a modality drawn as an icon: the word above the picture, as for waveforms (the
+/// tags button covers the bottom left corner).
+fn icon_tile(icon: &'static str, modality: &str) -> impl IntoView {
+    let long = modality.chars().count() > 5;
     view! {
-        <canvas
-            class="thumbnail"
-            node_ref=canvas_ref
-            width=side.clone()
-            height=side
-            data-testid="series-thumbnail"
-            data-rendered=move || rendered.get().to_string()
-            // Why it stays empty (a refused transcoding…).
-            title=move || frame.with(|r| r.as_ref().and_then(|r| r.as_ref().err().cloned()))
-        ></canvas>
-        {bar}
+        <div
+            class="thumbnail placeholder icon-thumbnail"
+            class:long=long
+            data-testid="series-icon-thumbnail"
+            data-icon=icon
+        >
+            <span>{modality.to_owned()}</span>
+            <span class=format!("thumbnail-icon {icon}") aria-hidden="true"></span>
+        </div>
     }
 }
 
@@ -532,8 +605,34 @@ fn SeriesCard(
     };
     // Modality names too long for the small tile of the shrunk view.
     let long_modality = s.modality.chars().count() > 5;
-    let thumbnail = if is_image {
+    let icon = if is_doc {
+        Some(DOC_ICON)
+    } else {
+        thumbnail_icon(&s.modality)
+    };
+    let thumbnail = if let Some(icon) = icon {
+        // The load of a SEG, while it runs; the download of an opened image series (RT Dose,
+        // PET, NM).
+        let seg_bar = {
+            let uid = uid.clone();
+            move || {
+                if !is_seg {
+                    return None;
+                }
+                seg_loads
+                    .of(&uid)
+                    .map(|p| progress_bar(p, "seg-card-progress"))
+            }
+        };
+        view! {
+            {icon_tile(icon, &s.modality)}
+            {seg_bar}
+            {download_bar(progress)}
+        }
+        .into_any()
+    } else if is_image {
         let (study_uid, uid) = (study_uid.clone(), uid.clone());
+        let other_icon = (s.modality.trim() == "OT").then_some((OTHER_ICON, s.modality.clone()));
         // A video series has no frame to draw: a generic « VIDÉO » tile, with
         // its length when the attributes give it.
         // A memo of the flag: the image thumbnail is never made twice (it
@@ -555,23 +654,17 @@ fn SeriesCard(
                 }
                 .into_any()
             } else {
-                view! { <Thumbnail study_uid=study_uid.clone() series_uid=uid.clone() progress=progress /> }
-                    .into_any()
+                view! {
+                    <Thumbnail
+                        study_uid=study_uid.clone()
+                        series_uid=uid.clone()
+                        progress=progress
+                        fallback=other_icon.clone()
+                    />
+                }
+                .into_any()
             }
         })
-        .into_any()
-    } else if is_seg {
-        // The load of the SEG, while it runs.
-        let uid = uid.clone();
-        let bar = move || {
-            seg_loads
-                .of(&uid)
-                .map(|p| progress_bar(p, "seg-card-progress"))
-        };
-        view! {
-            <div class="thumbnail placeholder" class:long=long_modality>{s.modality.clone()}</div>
-            {bar}
-        }
         .into_any()
     } else if is_wave {
         // A generic tile: a tracing and « ECG », « AUDIO »…
@@ -881,9 +974,44 @@ pub fn SeriesPanel(
     };
     // What each series refers to (child → parent), read by QIDO once per series
     // (`series_tree::reference_fields`), and the list in the tree's order with each card's depth.
-    let parents = RwSignal::new(HashMap::<String, String>::new());
+    // and the frame of reference of the series a PET goes under (`series_tree::frame_parent`).
+    let references = RwSignal::new(HashMap::<String, String>::new());
+    let frames = RwSignal::new(HashMap::<String, String>::new());
     let asked = StoredValue::new(HashSet::<String>::new());
+    let asked_frames = StoredValue::new(HashSet::<String>::new());
     let client = expect_context::<DicomWebClient>();
+    Effect::new({
+        let client = client.clone();
+        move |_| {
+            for s in series.get() {
+                if !crate::series_tree::reads_frame(&s.modality)
+                    || asked_frames.try_update_value(|a| a.insert(s.series_uid.clone()))
+                        != Some(true)
+                {
+                    continue;
+                }
+                let client = client.clone();
+                leptos::task::spawn_local(async move {
+                    let Ok(Some(first)) = client
+                        .first_instance_with(&s.study_uid, &s.series_uid, "00200052")
+                        .await
+                    else {
+                        return;
+                    };
+                    let frame = first
+                        .raw
+                        .str(dicom_dictionary_std::tags::FRAME_OF_REFERENCE_UID)
+                        .map(|f| f.trim().to_owned())
+                        .filter(|f| !f.is_empty());
+                    if let Some(frame) = frame {
+                        frames.try_update(|m| {
+                            m.insert(s.series_uid.clone(), frame);
+                        });
+                    }
+                });
+            }
+        }
+    });
     Effect::new(move |_| {
         let list = series.get();
         for s in &list {
@@ -901,15 +1029,13 @@ pub fn SeriesPanel(
             let (client, s) = (client.clone(), s.clone());
             leptos::task::spawn_local(async move {
                 use crate::series_tree::{Reference, reference_of};
-                let Ok(instances) = client
-                    .search_instances(&s.study_uid, &s.series_uid, fields)
+                let Ok(Some(first)) = client
+                    .first_instance_with(&s.study_uid, &s.series_uid, fields)
                     .await
                 else {
                     return;
                 };
-                let found = instances
-                    .iter()
-                    .find_map(|i| reference_of(&s.modality, &i.raw, |u| in_study.contains(u)));
+                let found = reference_of(&s.modality, &first.raw, |u| in_study.contains(u));
                 let parent = match found {
                     Some(Reference::Series(uid)) => Some(uid),
                     Some(Reference::Instance(sop)) => client
@@ -922,7 +1048,7 @@ pub fn SeriesPanel(
                     None => None,
                 };
                 if let Some(parent) = parent {
-                    parents.try_update(|m| {
+                    references.try_update(|m| {
                         m.insert(s.series_uid.clone(), parent);
                     });
                 }
@@ -931,12 +1057,14 @@ pub fn SeriesPanel(
     });
     let nested = Memo::new(move |_| {
         let list = series.get();
-        parents.with(|p| {
+        let all = references.with(|r| frames.with(|f| crate::series_tree::parents(&list, r, f)));
+        {
+            let p = &all;
             crate::series_tree::nest(&list, p)
                 .into_iter()
                 .map(|(i, depth)| (list[i].clone(), depth))
                 .collect::<Vec<_>>()
-        })
+        }
     });
     let ordered =
         Signal::derive(move || nested.get().into_iter().map(|(s, _)| s).collect::<Vec<_>>());
@@ -1064,6 +1192,38 @@ mod tests {
         assert!(!compact_from_stored(Some("0")));
         // Anything else is not a choice of large thumbnails.
         assert!(compact_from_stored(Some("")));
+    }
+
+    #[test]
+    fn series_without_a_telling_image_get_an_icon_drawn_by_the_style_sheet() {
+        let css = include_str!("../../style/main.css");
+        let modalities = [
+            "RTSTRUCT", "SEG", "RTPLAN", "RTDOSE", "SR", " SR ", "PT", "NM", "KO", "PR", "ANN",
+            "DOC", "REG",
+        ];
+        let icons = modalities.map(|m| thumbnail_icon(m).expect(m));
+        for icon in icons.into_iter().chain([OTHER_ICON, DOC_ICON]) {
+            let file = format!(
+                "{}/assets/thumbnails/{icon}.svg",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let svg = std::fs::read_to_string(&file).expect(&file);
+            assert!(
+                svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""),
+                "{file}"
+            );
+            assert!(
+                css.contains(&format!(
+                    ".thumbnail-icon.{icon} {{\n  background-image: url(\"thumbnails/{icon}.svg\");"
+                )),
+                "{icon}"
+            );
+        }
+        // Images keep their own picture (OT's icon only when it cannot be drawn), waveforms their
+        // tracing, other modalities their word.
+        for modality in ["CT", "MR", "OT", "SM", "US", "ECG", "AU", "VIDEO", ""] {
+            assert_eq!(thumbnail_icon(modality), None, "{modality}");
+        }
     }
 
     #[test]

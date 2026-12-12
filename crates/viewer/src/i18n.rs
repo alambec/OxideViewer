@@ -3172,7 +3172,6 @@ const EN: &[(&str, &str)] = &[
         "Choisir l'onglet (molette : suivant, précédent)",
         "Choose the tab (wheel: next, previous)",
     ),
-    ("Panneau", "Panel"),
     ("Délier", "Unlink"),
     (
         "Rompt les liens de la case active",
@@ -6846,7 +6845,6 @@ const DE: &[(&str, &str)] = &[
         "Choisir l'onglet (molette : suivant, précédent)",
         "Registerkarte wählen (Mausrad: nächste, vorherige)",
     ),
-    ("Panneau", "Bereich"),
     ("Délier", "Lösen"),
     (
         "Rompt les liens de la case active",
