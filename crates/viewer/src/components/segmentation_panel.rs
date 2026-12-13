@@ -11,9 +11,11 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use oxideviewer_core::geometry::{ImagePlane, Vec3};
 use oxideviewer_core::lung_rads::{Category, LungRadsConfig};
+use oxideviewer_core::mpr::PlaneGrid;
 use oxideviewer_core::questionnaire::Questionnaire;
 use oxideviewer_core::seg::metrics::SegmentMetrics;
 use oxideviewer_core::seg::{InterpolationAxis, Segment};
+use oxideviewer_core::volume::Volume;
 
 use crate::components::confirm_dialog::{ConfirmDialog, Confirmation};
 use crate::components::heatmap_settings::HeatmapSettings;
@@ -29,7 +31,7 @@ use crate::seg_derive::{
     Comparison, LEGEND_FILTER_FROM, delta_text, kind_text, modified_text, text_matches,
 };
 use crate::segment_metrics::{has_values, layer_metrics, summary};
-use crate::segmentation::{SegToolSettings, SegmentationState};
+use crate::segmentation::{Interpolated, SegToolSettings, SegmentationState};
 use crate::vrt_surfaces::SurfaceKey;
 use crate::workflows::Workflow;
 
@@ -1074,16 +1076,21 @@ pub fn SegmentationPanel(
                         {display_settings(opacity, outline, "seg-opacity", "seg-outline")}
                         <button
                             data-testid="interpolate"
-                            title=move || tr("Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)")
+                            title=move || tr("Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale, sagittale ou oblique)")
                             on:click=move |_| {
                                 let setup = store.get_untracked().and_then(|view| interpolation_setup(&view));
-                                let (spacing, preferred, native) = match setup {
-                                    Some(s) => (s.spacing, s.preferred, Some(s.native)),
-                                    None => ((1.0, 1.0, 1.0), None, None),
+                                let (spacing, preferred, native, oblique) = match setup {
+                                    Some(s) => (s.spacing, s.preferred, Some(s.native), s.oblique),
+                                    None => ((1.0, 1.0, 1.0), None, None, None),
                                 };
-                                status.set(Some(match interpolate.interpolate_in(spacing, preferred) {
+                                let oblique = oblique.as_ref().map(|(volume, grid)| (volume.as_ref(), grid));
+                                status.set(Some(match interpolate.interpolate_in(spacing, preferred, oblique) {
                                     Ok((0, _)) => Ok(tr("Interpolation : aucune coupe à compléter.").into()),
-                                    Ok((n, axis)) => Ok(match native {
+                                    Ok((n, Interpolated::Oblique)) => Ok(trf(
+                                        "Interpolation : {n} coupe(s) {orientation} complétée(s).",
+                                        &[("n", n.to_string()), ("orientation", tr("obliques").to_owned())],
+                                    )),
+                                    Ok((n, Interpolated::Axis(axis))) => Ok(match native {
                                         Some(native) => trf(
                                             "Interpolation : {n} coupe(s) {orientation} complétée(s).",
                                             &[("n", n.to_string()), ("orientation", orientation_of(axis.direction(&native)))],
@@ -1232,12 +1239,14 @@ struct InterpolationSetup {
     preferred: Option<InterpolationAxis>,
     /// The plane of the grid's images.
     native: ImagePlane,
+    /// On an oblique MPR plane: the volume of the grid's stack and the view's grid.
+    oblique: Option<(Arc<Volume>, PlaneGrid)>,
 }
 
 /// What « Interpoler entre les coupes » needs from the series of the active cell `view` (a
 /// native stack, or an MPR plane of one): the grid's column, row and slice spacing in mm, the
-/// axis of the view's planes in that grid (`None` on an oblique plane) and the plane of the
-/// grid's images.
+/// axis of the view's planes in that grid (`None` on an oblique plane), the plane of the
+/// grid's images and, on an oblique plane, its volume and grid.
 fn interpolation_setup(view: &SeriesStore) -> Option<InterpolationSetup> {
     let stack = view.source_store().stack()?.ok()?;
     let native = stack.plane(0)?;
@@ -1247,10 +1256,14 @@ fn interpolation_setup(view: &SeriesStore) -> Option<InterpolationSetup> {
     let spacing = (native.col_spacing, native.row_spacing, slice);
     let view_normal = view.stack()?.ok()?.plane(0).map(|p| p.normal());
     let preferred = view_normal.and_then(|n| InterpolationAxis::of_view(&native, n));
+    let oblique = view
+        .mpr()
+        .and_then(|(_, volume, grid)| (!grid.is_lattice()).then_some((volume, grid)));
     Some(InterpolationSetup {
         spacing,
         preferred,
         native,
+        oblique,
     })
 }
 

@@ -305,7 +305,7 @@ fn interpolate_planes(
 }
 
 /// Mean pixel index (column, row) of a non-empty mask.
-fn centroid(mask: &[bool], cols: usize) -> Option<(f64, f64)> {
+pub(super) fn centroid(mask: &[bool], cols: usize) -> Option<(f64, f64)> {
     let (n, sx, sy) = mask
         .iter()
         .enumerate()
@@ -318,7 +318,7 @@ fn centroid(mask: &[bool], cols: usize) -> Option<(f64, f64)> {
 
 /// Bilinear sample of a `cols × rows` grid at pixel position `(x, y)`,
 /// clamped to the grid.
-fn sample(grid: &[f64], cols: usize, rows: usize, x: f64, y: f64) -> f64 {
+pub(super) fn sample(grid: &[f64], cols: usize, rows: usize, x: f64, y: f64) -> f64 {
     let x = x.clamp(0.0, (cols - 1) as f64);
     let y = y.clamp(0.0, (rows - 1) as f64);
     let (x0, y0) = (x.floor() as usize, y.floor() as usize);

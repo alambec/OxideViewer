@@ -279,7 +279,7 @@ impl Volume {
     }
 
     /// Patient point of continuous voxel indices.
-    fn voxel_to_world(&self, (c, r, k): (f64, f64, f64)) -> Vec3 {
+    pub fn voxel_to_world(&self, (c, r, k): (f64, f64, f64)) -> Vec3 {
         self.origin
             + self.row_cosines.scale(c * self.col_spacing)
             + self.col_cosines.scale(r * self.row_spacing)

@@ -482,8 +482,8 @@ pub async fn report_metrics(
 }
 
 /// `value` with `decimals` decimals in `lang`'s way: decimal comma in
-/// French and German, thousands grouped when `group` (no-break space in
-/// French, `,` in English, `.` in German); never « -0 ».
+/// French, German and Italian, thousands grouped when `group` (no-break space in
+/// French, `,` in English, `.` in German and Italian); never « -0 ».
 pub fn number_text(value: f64, decimals: usize, group: bool, lang: Lang) -> String {
     let scale = 10f64.powi(decimals as i32);
     let rounded = (value * scale).round() / scale;
@@ -497,7 +497,7 @@ pub fn number_text(value: f64, decimals: usize, group: bool, lang: Lang) -> Stri
     let (thousands, decimal) = match lang {
         Lang::Fr => ('\u{a0}', ','),
         Lang::En => (',', '.'),
-        Lang::De => ('.', ','),
+        Lang::De | Lang::It => ('.', ','),
     };
     let mut out = String::from(sign);
     for (i, c) in int.chars().enumerate() {
@@ -792,6 +792,7 @@ mod tests {
         assert_eq!(number_text(1414.2, 0, true, Lang::Fr), "1\u{a0}414");
         assert_eq!(number_text(1414.2, 0, true, Lang::En), "1,414");
         assert_eq!(number_text(1414.2, 0, true, Lang::De), "1.414");
+        assert_eq!(number_text(1414.25, 1, true, Lang::It), "1.414,3");
         assert_eq!(number_text(30.0, 1, false, Lang::Fr), "30,0");
         assert_eq!(number_text(30.0, 1, false, Lang::En), "30.0");
         assert_eq!(

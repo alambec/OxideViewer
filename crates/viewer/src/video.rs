@@ -593,7 +593,7 @@ pub fn step_speed(speed: f64, faster: bool) -> f64 {
 }
 
 /// `×0.25` … `×4`, with the decimal separator of `lang` (`×0,25` in
-/// French and German).
+/// French, German and Italian).
 pub fn speed_label(speed: f64, lang: crate::i18n::Lang) -> String {
     let text = if (speed - speed.round()).abs() < 1e-9 {
         format!("{speed:.0}")

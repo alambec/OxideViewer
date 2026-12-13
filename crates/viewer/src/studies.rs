@@ -153,11 +153,11 @@ pub fn merge_series(
     normalized(studies)
 }
 
-/// How `lang` writes a study date: `30/10/2025` in French, `30.10.2025` in
-/// German, `2025-10-30` in English.
+/// How `lang` writes a study date: `30/10/2025` in French and Italian,
+/// `30.10.2025` in German, `2025-10-30` in English.
 pub fn date_format(lang: Lang) -> DateFormat {
     match lang {
-        Lang::Fr => DateFormat::DayMonthYearSlash,
+        Lang::Fr | Lang::It => DateFormat::DayMonthYearSlash,
         Lang::De => DateFormat::DayMonthYearDot,
         Lang::En => DateFormat::Iso,
     }
@@ -1180,6 +1180,7 @@ mod tests {
         assert_eq!(name(&prior, Lang::Fr), "antérieur du 30/10/2025");
         assert_eq!(name(&prior, Lang::En), "prior from 2025-10-30");
         assert_eq!(name(&prior, Lang::De), "Voruntersuchung vom 30.10.2025");
+        assert_eq!(name(&prior, Lang::It), "precedente del 30/10/2025");
         // Never « antérieur » without a date before the current one.
         assert_eq!(name(&later, Lang::Fr), "autre examen du 12/01/2027");
         assert_eq!(name(&undated, Lang::Fr), "autre examen");

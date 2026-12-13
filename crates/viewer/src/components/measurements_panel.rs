@@ -45,8 +45,8 @@ const CSV_HEADER: &str = "id;type;libellé;série;coupe;valeur;unité;moyenne;é
 /// Name of the CSV file, in French.
 const CSV_FILE: &str = "oxideviewer-mesures.csv";
 
-/// CSV (semicolon-separated, as spreadsheets expect in French and German
-/// locales) in `lang`: header and kinds translated, then the text shown and
+/// CSV (semicolon-separated, as spreadsheets expect in French, German and
+/// Italian locales) in `lang`: header and kinds translated, then the text shown and
 /// the numbers of `MeasureNumbers` with a decimal point whatever the
 /// language. Text fields are escaped (`crate::format::csv_field`) so a label
 /// loaded from a report on the PACS cannot inject a spreadsheet formula or a

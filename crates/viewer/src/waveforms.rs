@@ -498,8 +498,8 @@ pub fn format_number(value: f64, decimals: usize) -> String {
     }
 }
 
-/// [`format_number`] as `lang` writes it (decimal comma in French and
-/// German), for the text of the interface; attributes and files keep
+/// [`format_number`] as `lang` writes it (decimal comma in French, German
+/// and Italian), for the text of the interface; attributes and files keep
 /// [`format_number`].
 pub fn number_in(value: f64, decimals: usize, lang: crate::i18n::Lang) -> String {
     crate::i18n::decimal_in(&format_number(value, decimals), lang)

@@ -1,7 +1,7 @@
-//! Interface language: English (default), French (source strings) or German.
+//! Interface language: English (default), French (source strings), German or Italian.
 //!
-//! Texts are written in French in the code and looked up in the English or
-//! German table (gettext style): `tr("Mesures")`. Templates use `{name}`
+//! Texts are written in French in the code and looked up in the English,
+//! German or Italian table (gettext style): `tr("Mesures")`. Templates use `{name}`
 //! placeholders: `trf("{n} mesure(s)", &[("n", n.to_string())])`. Reading
 //! the language inside a reactive closure tracks it, so views switch
 //! language without reloading.
@@ -10,23 +10,28 @@ use std::collections::HashMap;
 
 use leptos::prelude::*;
 
+mod it;
+use it::IT;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
     Fr,
     #[default]
     En,
     De,
+    It,
 }
 
 impl Lang {
     /// The languages of the selector, in its order.
-    pub const ALL: [Lang; 3] = [Lang::En, Lang::Fr, Lang::De];
+    pub const ALL: [Lang; 4] = [Lang::En, Lang::Fr, Lang::De, Lang::It];
 
     pub fn code(self) -> &'static str {
         match self {
             Lang::Fr => "fr",
             Lang::En => "en",
             Lang::De => "de",
+            Lang::It => "it",
         }
     }
 
@@ -36,6 +41,7 @@ impl Lang {
             Lang::Fr => "FR",
             Lang::En => "EN",
             Lang::De => "DE",
+            Lang::It => "IT",
         }
     }
 
@@ -45,6 +51,7 @@ impl Lang {
             Lang::Fr => "Français",
             Lang::En => "English",
             Lang::De => "Deutsch",
+            Lang::It => "Italiano",
         }
     }
 
@@ -53,6 +60,7 @@ impl Lang {
             "fr" => Some(Lang::Fr),
             "en" => Some(Lang::En),
             "de" => Some(Lang::De),
+            "it" => Some(Lang::It),
             _ => None,
         }
     }
@@ -65,6 +73,7 @@ thread_local! {
     static LANG: ArcRwSignal<Lang> = ArcRwSignal::new(initial());
     static ENGLISH: HashMap<&'static str, &'static str> = EN.iter().copied().collect();
     static GERMAN: HashMap<&'static str, &'static str> = DE.iter().copied().collect();
+    static ITALIAN: HashMap<&'static str, &'static str> = IT.iter().copied().collect();
 }
 
 /// `?lang=` in the address, else the stored choice, else (under a native host) the device's
@@ -123,7 +132,7 @@ pub fn tr(text: &'static str) -> &'static str {
 }
 
 /// `text` in `lang`; texts missing from the tables stay in French (German
-/// falls back on English first).
+/// and Italian fall back on English first).
 pub fn translate(lang: Lang, text: &'static str) -> &'static str {
     let english = || ENGLISH.with(|t| t.get(text).copied().unwrap_or(text));
     match lang {
@@ -132,15 +141,18 @@ pub fn translate(lang: Lang, text: &'static str) -> &'static str {
         Lang::De => GERMAN
             .with(|t| t.get(text).copied())
             .unwrap_or_else(english),
+        Lang::It => ITALIAN
+            .with(|t| t.get(text).copied())
+            .unwrap_or_else(english),
     }
 }
 
 /// A number written with a decimal point (`1.5`) as `lang` writes it: a
-/// decimal comma in French and German (`1,5`), the point in English.
+/// decimal comma in French, German and Italian (`1,5`), the point in English.
 pub fn decimal_in(text: &str, lang: Lang) -> String {
     match lang {
         Lang::En => text.to_owned(),
-        Lang::Fr | Lang::De => text.replace('.', ","),
+        Lang::Fr | Lang::De | Lang::It => text.replace('.', ","),
     }
 }
 
@@ -1312,8 +1324,8 @@ const EN: &[(&str, &str)] = &[
     ("Opacité", "Opacity"),
     ("Contour", "Outline"),
     (
-        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)",
-        "Fills the empty slices between two drawn slices of the active segment, in the orientation of the active view (axial, coronal or sagittal)",
+        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale, sagittale ou oblique)",
+        "Fills the empty slices between two drawn slices of the active segment, in the orientation of the active view (axial, coronal, sagittal or oblique)",
     ),
     (
         "Interpolation : {n} coupe(s) {orientation} complétée(s).",
@@ -1322,6 +1334,7 @@ const EN: &[(&str, &str)] = &[
     ("axiales", "axial"),
     ("coronales", "coronal"),
     ("sagittales", "sagittal"),
+    ("obliques", "oblique"),
     ("Interpoler entre les coupes", "Interpolate between slices"),
     ("Annuler (Ctrl+Z)", "Undo (Ctrl+Z)"),
     ("↶ Annuler", "↶ Undo"),
@@ -4886,8 +4899,8 @@ const DE: &[(&str, &str)] = &[
     ("Opacité", "Deckkraft"),
     ("Contour", "Kontur"),
     (
-        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale ou sagittale)",
-        "Füllt die leeren Schichten zwischen zwei gezeichneten Schichten des aktiven Segments, in der Ausrichtung der aktiven Ansicht (axial, koronal oder sagittal)",
+        "Remplit les coupes vides entre deux coupes contourées du segment actif, dans l'orientation de la vue active (axiale, coronale, sagittale ou oblique)",
+        "Füllt die leeren Schichten zwischen zwei gezeichneten Schichten des aktiven Segments, in der Ausrichtung der aktiven Ansicht (axial, koronal, sagittal oder schräg)",
     ),
     (
         "Interpolation : {n} coupe(s) {orientation} complétée(s).",
@@ -4896,6 +4909,7 @@ const DE: &[(&str, &str)] = &[
     ("axiales", "axiale"),
     ("coronales", "koronale"),
     ("sagittales", "sagittale"),
+    ("obliques", "schräge"),
     (
         "Interpoler entre les coupes",
         "Zwischen Schichten interpolieren",
@@ -7466,7 +7480,7 @@ mod tests {
             names.sort();
             names
         };
-        for table in [EN, DE] {
+        for table in [EN, DE, IT] {
             seen.clear();
             for (fr, translated) in table {
                 assert!(seen.insert(*fr), "duplicate entry {fr:?}");
@@ -7493,6 +7507,11 @@ mod tests {
         assert_eq!(
             (german.mean, german.segment, german.segments),
             ("Mittel", "Segment", "Segmente")
+        );
+        let italian = measure_words_in(Lang::It);
+        assert_eq!(
+            (italian.mean, italian.segment, italian.segments),
+            ("media", "segmento", "segmenti")
         );
     }
 
@@ -7522,16 +7541,23 @@ mod tests {
             "Schichtdicke wird berechnet"
         );
         assert_eq!(line(Lang::Fr, "Épaisseur en calcul"), "Épaisseur en calcul");
+        assert_eq!(
+            line(Lang::It, "Moy. 10 mm (6/11 coupes)"),
+            "Med. 10 mm (6/11 strati)"
+        );
+        assert_eq!(line(Lang::It, "Coupe 3/64"), "Strato 3/64");
     }
 
     #[test]
-    fn german_table_translates_every_english_entry() {
+    fn german_and_italian_tables_translate_every_english_entry() {
         let english: Vec<&str> = EN.iter().map(|(fr, _)| *fr).collect();
-        let german: Vec<&str> = DE.iter().map(|(fr, _)| *fr).collect();
-        let missing: Vec<_> = english.iter().filter(|t| !german.contains(t)).collect();
-        let extra: Vec<_> = german.iter().filter(|t| !english.contains(t)).collect();
-        assert!(missing.is_empty(), "missing in DE: {missing:#?}");
-        assert!(extra.is_empty(), "not in EN: {extra:#?}");
+        for (name, table) in [("DE", DE), ("IT", IT)] {
+            let texts: Vec<&str> = table.iter().map(|(fr, _)| *fr).collect();
+            let missing: Vec<_> = english.iter().filter(|t| !texts.contains(t)).collect();
+            let extra: Vec<_> = texts.iter().filter(|t| !english.contains(t)).collect();
+            assert!(missing.is_empty(), "missing in {name}: {missing:#?}");
+            assert!(extra.is_empty(), "{name}, not in EN: {extra:#?}");
+        }
     }
 
     #[test]
@@ -7553,7 +7579,13 @@ mod tests {
         // English unless the address or the browser's stored choice says otherwise.
         assert_eq!(Lang::default(), Lang::En);
         assert_eq!(Lang::parse("de-CH"), Some(Lang::De));
-        assert_eq!(Lang::parse("it"), None);
+        assert_eq!(Lang::parse("it-CH"), Some(Lang::It));
+        assert_eq!(Lang::parse("es"), None);
+        assert_eq!(translate(Lang::It, "Mesures"), "Misure");
+        assert_eq!(
+            translate(Lang::It, "pas dans la table"),
+            "pas dans la table"
+        );
         assert_eq!(translate(Lang::De, "Mesures"), "Messungen");
         assert_eq!(
             translate(Lang::De, "pas dans la table"),

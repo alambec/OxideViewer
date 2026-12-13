@@ -12,6 +12,7 @@ pub mod layers;
 pub mod metrics;
 pub mod model;
 pub mod morph;
+pub mod oblique;
 pub mod paint;
 pub mod project;
 pub mod reference;
@@ -44,5 +45,6 @@ pub use morph::{
     BoxLabels, GridSpacing, HoleMode, MorphError, MorphOp, MorphOutcome, MorphRules, MorphSummary,
     VoxelBox,
 };
+pub use oblique::{ObliqueInterpolation, plan_oblique_interpolation};
 pub use paint::{PaintContext, PaintMode, ThresholdRange};
 pub use reference::{SegReference, SourceMatch};

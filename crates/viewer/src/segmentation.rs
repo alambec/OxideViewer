@@ -11,19 +11,30 @@ use oxideviewer_core::colormap::Colormap;
 use oxideviewer_core::lung_rads::Category;
 
 use crate::lung_rads::ReportedExtra;
+use oxideviewer_core::mpr::PlaneGrid;
 use oxideviewer_core::questionnaire::{Answers, Questionnaire};
 use oxideviewer_core::seg::{
     BoxLabels, ChangeTracker, Code, Derivation, FULL_FRACTION, GridSpacing, History,
     InterpolationAxis, Labelmap, MorphOp, MorphOutcome, MorphRules, MorphSummary, PaintContext,
     Segment, SourceSegRef, VoxelChange, choose_axis, interpolate_along, interpolated_planes,
-    next_stamp, occupied_planes, slices_changed_by,
+    next_stamp, occupied_planes, plan_oblique_interpolation, slices_changed_by,
 };
+use oxideviewer_core::volume::Volume;
 use send_wrapper::SendWrapper;
 
 use crate::decode_worker::{MorphFailure, MorphJob};
 use crate::drafts::LayerDraft;
 use crate::seg_derive::{Comparison, LayerDerivation};
 use crate::seg_refine::{PendingMorph, RefineError, RefineTool};
+
+/// Where an interpolation filled the segment ([`SegmentationState::interpolate_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interpolated {
+    /// Planes of the stack's grid across this axis.
+    Axis(InterpolationAxis),
+    /// Images of the oblique MPR view.
+    Oblique,
+}
 
 /// Settings shared by the segmentation tools.
 #[derive(Debug, Clone, Copy)]
@@ -1238,28 +1249,41 @@ impl SegmentationState {
     /// drawn (`spacing`: column and row spacing in mm), as one undoable edit.
     /// Returns the number of slices that received pixels.
     pub fn interpolate(&self, spacing: (f64, f64)) -> Result<usize, String> {
-        self.interpolate_in((spacing.0, spacing.1, 1.0), None)
+        self.interpolate_in((spacing.0, spacing.1, 1.0), None, None)
             .map(|(filled, _)| filled)
     }
 
-    /// Interpolates the active segment between the planes where it was drawn, across the
-    /// grid axis `preferred` (that of the view the reader works in: a coronal MPR view of
-    /// an axial stack interpolates between coronal planes) when the segment has gaps across
-    /// it, else across the first axis that has some (`choose_axis`), as one undoable edit.
-    /// `spacing`: the grid's column, row and slice spacing in mm. Returns the number of
-    /// planes that received voxels and the axis used.
+    /// Interpolates the active segment between the planes where it was drawn, as one
+    /// undoable edit. In an oblique MPR view (`oblique`: the volume of the stack and the
+    /// view's grid), across the view's own images when two images showing the segment have
+    /// empty images between them (`plan_oblique_interpolation`: strokes on a tilted plane
+    /// cross every plane of the stack's grid between them). Else across the grid axis
+    /// `preferred` (that of the view the reader works in: a coronal MPR view of an axial
+    /// stack interpolates between coronal planes) when the segment has gaps across it, else
+    /// across the first axis that has some (`choose_axis`). `spacing`: the grid's column,
+    /// row and slice spacing in mm. Returns the number of planes (or oblique images) that
+    /// received voxels and where they lie.
     pub fn interpolate_in(
         &self,
         spacing: (f64, f64, f64),
         preferred: Option<InterpolationAxis>,
-    ) -> Result<(usize, InterpolationAxis), String> {
+        oblique: Option<(&Volume, &PlaneGrid)>,
+    ) -> Result<(usize, Interpolated), String> {
         if !self.can_edit() {
             return Err("Le segment actif est masqué ou verrouillé.".into());
         }
         let settled = self.settle_fractions();
         let active = self.0.active.get_untracked();
-        let axis = choose_axis(&self.0.labelmap.borrow(), active, preferred);
-        let Some(axis) = axis else {
+        let work = {
+            let map = self.0.labelmap.borrow();
+            match oblique
+                .and_then(|(volume, grid)| plan_oblique_interpolation(&map, volume, grid, active))
+            {
+                Some(plan) => Some(Ok(plan)),
+                None => choose_axis(&map, active, preferred).map(Err),
+            }
+        };
+        let Some(work) = work else {
             if settled {
                 // Nothing to interpolate, but the hidden voxels left: that
                 // change is over.
@@ -1270,14 +1294,6 @@ impl SegmentationState {
                     .into(),
             );
         };
-        let (slices, targets, before) = {
-            let map = self.0.labelmap.borrow();
-            (
-                slices_changed_by(&map, active, axis),
-                interpolated_planes(&map, active, axis),
-                occupied_planes(&map, active, axis),
-            )
-        };
         let locked = self.locked();
         let ctx = PaintContext {
             active,
@@ -1285,22 +1301,46 @@ impl SegmentationState {
             threshold: None,
             values: None,
         };
-        self.0
-            .history
-            .borrow_mut()
-            .begin_slices(&slices, &self.0.labelmap.borrow());
-        self.drop_fractions();
-        interpolate_along(&mut self.0.labelmap.borrow_mut(), axis, spacing, &ctx);
-        let filled = {
-            let after = occupied_planes(&self.0.labelmap.borrow(), active, axis);
-            targets.iter().filter(|&&i| !before[i] && after[i]).count()
+        // `Ok`: across the images of the oblique view; `Err`: across an axis of the grid.
+        let result = match work {
+            Ok(plan) => {
+                self.0
+                    .history
+                    .borrow_mut()
+                    .begin_slices(&plan.slices(), &self.0.labelmap.borrow());
+                self.drop_fractions();
+                let changed = plan.apply(&mut self.0.labelmap.borrow_mut(), &ctx);
+                let filled = if changed > 0 { plan.images } else { 0 };
+                (filled, Interpolated::Oblique)
+            }
+            Err(axis) => {
+                let (slices, targets, before) = {
+                    let map = self.0.labelmap.borrow();
+                    (
+                        slices_changed_by(&map, active, axis),
+                        interpolated_planes(&map, active, axis),
+                        occupied_planes(&map, active, axis),
+                    )
+                };
+                self.0
+                    .history
+                    .borrow_mut()
+                    .begin_slices(&slices, &self.0.labelmap.borrow());
+                self.drop_fractions();
+                interpolate_along(&mut self.0.labelmap.borrow_mut(), axis, spacing, &ctx);
+                let filled = {
+                    let after = occupied_planes(&self.0.labelmap.borrow(), active, axis);
+                    targets.iter().filter(|&&i| !before[i] && after[i]).count()
+                };
+                (filled, Interpolated::Axis(axis))
+            }
         };
         self.0
             .history
             .borrow_mut()
             .commit(&self.0.labelmap.borrow());
         self.changed();
-        Ok((filled, axis))
+        Ok(result)
     }
 
     /// The refinement tool a worker is computing for, if any. Tracked.

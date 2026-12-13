@@ -535,9 +535,10 @@ mod tests {
     fn preferred_lang_takes_the_first_known() {
         let langs = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            preferred_lang(&langs(&["it-IT", "de-CH", "fr"])),
+            preferred_lang(&langs(&["es-ES", "de-CH", "fr"])),
             Some(Lang::De)
         );
+        assert_eq!(preferred_lang(&langs(&["it-IT", "de-CH"])), Some(Lang::It));
         assert_eq!(preferred_lang(&langs(&["fr-FR", "en-FR"])), Some(Lang::Fr));
         assert_eq!(preferred_lang(&[]), None);
         assert_eq!(preferred_lang(&langs(&["ja-JP"])), None);

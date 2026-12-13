@@ -151,7 +151,7 @@ A web DICOM viewer written in Rust and compiled to WebAssembly. It covers the ma
 
 ### Interface and deployment
 
-- Interface in English, French and German.
+- Interface in English, French, German and Italian.
 - Non-root nginx Docker image configured by environment variables, which also runs under an arbitrary user ID (OpenShift); static demo on GitHub Pages ([demo.oxideviewer.com](https://demo.oxideviewer.com)) over the public proxy of the NCI Imaging Data Commons.
 - `?debug=1` shows draw, latency and decoding times.
 

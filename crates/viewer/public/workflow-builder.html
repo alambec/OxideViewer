@@ -942,6 +942,7 @@
             <option value="en">English</option>
             <option value="fr">Français</option>
             <option value="de">Deutsch</option>
+            <option value="it">Italiano</option>
           </select>
         </dd>
       </dl>
@@ -1103,7 +1104,7 @@
       "use strict";
 
       // ---------------------------------------------------------------
-      // Texts (English, French and German), following the viewer's language.
+      // Texts (English, French, German and Italian), following the viewer's language.
       // ---------------------------------------------------------------
       const TEXTS = {
         en: {
@@ -1632,6 +1633,182 @@
 <ul>
 <li><b>Im Viewer</b>: Workflow-Tab → „Workflow importieren…“ → Datei auswählen. Sie bleibt in diesem Browser, bis sie entfernt wird.</li>
 <li><b>Für alle</b>: Ein Administrator fügt das Objekt zu <code>segmentationWorkflows</code> in der <code>config.json</code> der Installation hinzu.</li>
+</ul>`,
+        },
+        it: {
+          title: "· Editor di workflow",
+          settings: "Impostazioni",
+          home: "OxideViewer: torna all'elenco degli studi",
+          ontology: "Codici di ontologia",
+          requireOntology: "Richiedi codici RadLex o SNOMED CT",
+          requireOntologyHelp:
+            "Non selezionata per impostazione predefinita. Se selezionata, il workflow è valido solo quando ogni risposta ha un codice RadLex o SNOMED CT (pulsante «Codice…»).",
+          errOntology: "Domanda {q}: risposta/e {c} senza codice RadLex o SNOMED CT.",
+          language: "Lingua",
+          intro1:
+            "Un workflow di segmentazione è un questionario compilato per ogni segmento (o per ogni zona di un vetrino). Le risposte sono salvate come DICOM SR accanto al DICOM SEG (o ANN). La risposta alla domanda di etichetta assegna nome e colore al segmento.",
+          intro2:
+            "Costruire il workflow qui sotto senza scrivere codice, verificarlo, poi scaricare il file JSON e importarlo nel visualizzatore.",
+          step1t: "1. Descrivere",
+          step1: "Nome, descrizione mostrata nel visualizzatore, modalità interessate.",
+          step2t: "2. Chiedere",
+          step2: "Aggiungere le domande e le relative risposte; contrassegnare quella che dà il nome al segmento.",
+          step3t: "3. Verificare",
+          step3: "Correggere quanto segnalato dalla verifica e provare il questionario a destra.",
+          step4t: "4. Usare",
+          step4: "Scaricare il file, poi «Importa un workflow…» nella scheda Workflow del visualizzatore.",
+          workflowCard: "Workflow",
+          importJson: "Apri un file JSON…",
+          example: "Esempio",
+          reset: "Ricomincia",
+          name: "Nome",
+          nameHelp: "Mostrato nell'elenco dei workflow del visualizzatore.",
+          description: "Descrizione",
+          descriptionHelp: "Facoltativa. Sostituisce il riepilogo predefinito («n domanda/e per segmento…»), qualunque sia la lingua.",
+          modalities: "Modalità",
+          modalitiesHelp:
+            "Serie per cui il workflow è proposto. Nessuna selezionata: tutte le serie tranne i vetrini. SM: vetrini interi (zone invece di segmenti).",
+          other: "Altro…",
+          otherPrompt: "Modalità DICOM (ad es. US):",
+          otherModality: "Aggiungi un'altra modalità DICOM",
+          otherTyped: "Un altro codice…",
+          advanced: "Avanzate: codici",
+          codesShown: "Codici",
+          showCodes: "Mostra e modifica i codici",
+          showCodesHelp: "Se nascosti, sono generati dai testi (un file aperto qui conserva i propri).",
+          scheme: "Schema di codifica locale",
+          schemeHelp:
+            "Coding Scheme Designator dei codici generati dai testi (gli schemi privati DICOM iniziano con 99). I codici digitati a mano (SNOMED CT: SCT, RadLex…) restano invariati.",
+          questionsCard: "Domande",
+          addQuestion: "+ Domanda",
+          guideCard: "Guida: il file del workflow",
+          check: "Verifica",
+          checkCard: "Verifica e scarica",
+          download: "Scarica il JSON",
+          copy: "Copia",
+          copied: "Copiato negli appunti",
+          downloaded: "Scaricato: ",
+          tabJson: "JSON",
+          tabTry: "Prova",
+          question: "Domanda",
+          questionText: "Domanda (significato del concetto)",
+          questionLabel: "Testo visualizzato",
+          questionLabelHelp: "facoltativo, mostrato al posto del significato",
+          isLabel: "Assegna nome e colore al segmento",
+          code: "Codice",
+          value: "valore",
+          schemeShort: "schema",
+          auto: "automatico",
+          answers: "Risposte",
+          answer: "Risposta",
+          colour: "Colore",
+          colourText: "#rrggbb, #rgb o rgb(r, g, b)",
+          addAnswer: "+ Risposta",
+          up: "Sposta su",
+          down: "Sposta giù",
+          remove: "Elimina",
+          removeQuestion: "Eliminare questa domanda?",
+          conditions: "Mostrata solo se…",
+          conditionsNone: "Sempre mostrata.",
+          addCondition: "+ Condizione",
+          duplicate: "Duplica",
+          duplicateHelp: "Copiare questa domanda e le sue risposte subito sotto",
+          conditionAnswered: "ha come risposta",
+          conditionsHelp: "Mostrata quando almeno una di queste condizioni è soddisfatta (su domande precedenti).",
+          noQuestion: "Ancora nessuna domanda: aggiungerne una o partire dall'esempio.",
+          noEarlier: "Una condizione può riferirsi solo a una domanda precedente.",
+          ok: "Il workflow è valido.",
+          errNoQuestion: "Aggiungere almeno una domanda.",
+          errNoLabel: "Contrassegnare una domanda con «Assegna nome e colore al segmento».",
+          errManyLabels: "Una sola domanda può dare il nome al segmento.",
+          errMeaning: "Domanda {q}: il testo è vuoto.",
+          errNoChoice: "Domanda {q}: aggiungere almeno una risposta.",
+          errChoiceMeaning: "Domanda {q}, risposta {c}: il testo è vuoto.",
+          errCode: "Domanda {q}: il suo codice (valore e schema) è incompleto.",
+          errChoiceCode: "Domanda {q}, risposta {c}: il suo codice è incompleto.",
+          errDuplicateQuestion: "Le domande {q} e {r} hanno lo stesso codice {k}.",
+          errDuplicateChoice: "Domanda {q}: le risposte {c} e {d} hanno lo stesso codice {k}.",
+          errCondition: "Domanda {q}: una condizione è incompleta o si riferisce a una domanda successiva.",
+          warnName: "Il workflow non ha nome: verrà usato il nome del file.",
+          warnLong: "Il codice «{k}» supera i 16 caratteri (limite DICOM di un valore di codice).",
+          warnColour: "La risposta «{c}» della domanda di etichetta non ha colore: il visualizzatore ne sceglierà uno.",
+          tryHelp: "Il questionario come il visualizzatore lo mostra per un segmento; le domande condizionali compaiono con le loro risposte.",
+          tryEmpty: "Ancora niente da provare.",
+          imported: "Aperto: ",
+          importError: "Impossibile leggere il file: ",
+          pickWorkflow: "Il file contiene più workflow; numero di quello da aprire (1 – {n}):",
+          pickCode: "Codice…",
+          pickCodeTitle: "Scegliere un codice standard (SNOMED CT, RadLex)",
+          codeTitle: "Codice {k}: fare clic per cambiarlo",
+          codeClear: "Torna a un codice generato dal testo",
+          pickerTitle: "Codice standard · {t}",
+          pickerUntitled: "Codice standard",
+          close: "Chiudi",
+          sourceCatalog: "Catalogo DICOM (offline)",
+          sourceSnomed: "SNOMED CT online",
+          sourceRadlex: "RadLex online",
+          searchPlaceholder: "Cercare un termine o un codice…",
+          allSchemes: "SNOMED CT e RadLex",
+          allGroups: "Tutti i gruppi di contesto",
+          fhirServer: "Server terminologico FHIR",
+          fhirHelp: "Il testo cercato viene inviato a questo server.",
+          bioportalKey: "Chiave API BioPortal",
+          bioportalHelp: 'Gratuita, nel proprio <a href="https://bioportal.bioontology.org/accounts/" target="_blank" rel="noopener noreferrer">account BioPortal</a>; conservata solo in questo browser. Il testo cercato viene inviato a BioPortal.',
+          replaceText: "Sostituisci il testo con il significato del codice",
+          snomedBrowser: "Browser SNOMED CT ↗",
+          radlexBrowser: "RadLex ↗",
+          typeToSearch: "Digitare un termine (in inglese) o un codice.",
+          searching: "Ricerca in corso…",
+          noResult: "Nessun codice trovato.",
+          moreResults: "Primi {n} risultati: affinare la ricerca.",
+          catalogError: "Impossibile caricare il catalogo: ",
+          onlineError: "La ricerca non è riuscita: ",
+          needKey: "Inserire una chiave API BioPortal per cercare in BioPortal.",
+          badKey: "BioPortal ha rifiutato la chiave API: verificarla nel proprio account BioPortal.",
+          snomedVia: "Fonte",
+          viaFhir: "Server terminologico FHIR",
+          viaBioportal: "BioPortal (chiave API)",
+          codePicked: "Codice scelto: ",
+          resetConfirm: "Iniziare un nuovo workflow vuoto? Ciò che non è stato scaricato andrà perso.",
+          guide: `
+<p>Il file è in formato JSON. Il visualizzatore lo accetta in tre forme: un semplice array <code>characteristicOptionsList</code> (che prende il nome del file), un oggetto come quello costruito qui, oppure un intero <code>config.json</code> (il suo <code>segmentationWorkflows</code>).</p>
+<pre>{
+  "name": "Screening polmonare",
+  "description": "Una domanda per nodulo, salvata come SR.",
+  "modalities": ["CT"],
+  "characteristicOptionsList": [ …domande… ]
+}</pre>
+<h3>Workflow</h3>
+<table>
+<tr><th>Chiave</th><th>Significato</th></tr>
+<tr><td><code>name</code></td><td>Nome mostrato nell'elenco dei workflow.</td></tr>
+<tr><td><code>description</code></td><td>Testo facoltativo che sostituisce il riepilogo predefinito, in tutte le lingue.</td></tr>
+<tr><td><code>modalities</code></td><td>Elenco facoltativo di modalità DICOM (<code>CT</code>, <code>MR</code>, <code>PT</code>…; <code>SM</code> per i vetrini). Senza di esso: tutte le serie tranne i vetrini.</td></tr>
+<tr><td><code>lungRads</code></td><td>Facoltativo: quale domanda o risposta svolge ciascun ruolo della griglia Lung-RADS, tramite la chiave <code>SCHEMA-VALORE</code> di una domanda o di una risposta. Questo editor lo conserva invariato; se una modifica rende non valida una chiave, il visualizzatore propone il workflow senza Lung-RADS e ne spiega il motivo.</td></tr>
+<tr><td><code>characteristicOptionsList</code></td><td>Le domande, nel loro ordine.</td></tr>
+</table>
+<h3>Domanda</h3>
+<table>
+<tr><th>Chiave</th><th>Significato</th></tr>
+<tr><td><code>ConceptNameCodeSequence</code></td><td>La domanda come codice: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code>.</td></tr>
+<tr><td><code>label</code></td><td>Testo facoltativo mostrato al posto del significato.</td></tr>
+<tr><td><code>isSegmentationLabel</code></td><td><code>true</code> su una sola domanda: la sua risposta dà il nome al segmento e ne determina il colore.</td></tr>
+<tr><td><code>choices</code></td><td>Le risposte: <code>value</code>, <code>schemeDesignator</code>, <code>meaning</code> e, per la domanda di etichetta, <code>rgbValues</code>: <code>[r, g, b]</code> da 0 a 255.</td></tr>
+<tr><td><code>dependsOn</code></td><td>Coppie facoltative <code>["SCHEMA-VALORE di una domanda", "SCHEMA-VALORE di una risposta"]</code>: la domanda è mostrata quando una coppia corrisponde a una risposta data in precedenza.</td></tr>
+</table>
+<h3>Codici</h3>
+<p>Ogni domanda e ogni risposta è un codice DICOM. Usare un codice standard quando esiste (SNOMED CT <code>SCT</code>, RadLex <code>RADLEX</code> — alcuni file scrivono <code>RadLex</code> —, DICOM <code>DCM</code>); altrimenti questa pagina ne genera uno dal testo con lo schema locale (vedere «Avanzate: codici»). Mantenere stabili i codici una volta che esistono dei referti: identificano le risposte nello SR salvato.</p>
+<p>Per trovare un codice standard, usare il pulsante «Codice…» accanto a ogni domanda e risposta:</p>
+<ul>
+<li><b>Catalogo DICOM</b> (offline): i codici SNOMED CT e RadLex dello standard DICOM (PS3.16), con i loro gruppi di contesto, ad es. CID 7150 «Segmentation Property Category», CID 7151 «Segmentation Property Type», CID 4 «Anatomic Region». Ricerca in inglese o per codice.</li>
+<li><b>SNOMED CT online</b>: tutto SNOMED CT su un server terminologico FHIR (<code>ValueSet/$expand</code>; tx.fhir.org per impostazione predefinita, o il server della propria struttura), oppure su BioPortal con la propria chiave API («Fonte»).</li>
+<li><b>RadLex online</b>: RadLex su BioPortal, con la propria chiave API BioPortal gratuita.</li>
+</ul>
+<p>Il codice scelto compare accanto al testo (ad es. <code>SCT 108369006</code>); la sua ✕ riporta a un codice generato.</p>
+<h3>Usare il file</h3>
+<ul>
+<li><b>Nel visualizzatore</b>: scheda Workflow → «Importa un workflow…» → scegliere il file. Resta in questo browser finché non viene rimosso.</li>
+<li><b>Per tutti</b>: un amministratore aggiunge l'oggetto a <code>segmentationWorkflows</code> nel <code>config.json</code> dell'installazione.</li>
 </ul>`,
         },
       };
@@ -3031,6 +3208,13 @@
           lobe: ["Lappen", ["Keine Angabe", "Rechter Oberlappen", "Mittellappen", "Rechter Unterlappen", "Linker Oberlappen", "Linker Unterlappen"]],
           spiculation: ["Spikulierung", ["Nein", "Ja"]],
           wall: ["Zystenwand", ["Dünn (< 2 mm)", "Dick (≥ 2 mm)"]],
+        },
+        it: {
+          name: "Noduli polmonari (esempio)",
+          finding: ["Reperto", ["Nodulo solido", "Nodulo a vetro smerigliato", "Cisti"]],
+          lobe: ["Lobo", ["Non indicato", "Lobo superiore destro", "Lobo medio", "Lobo inferiore destro", "Lobo superiore sinistro", "Lobo inferiore sinistro"]],
+          spiculation: ["Spiculazione", ["No", "Sì"]],
+          wall: ["Parete della cisti", ["Sottile (< 2 mm)", "Spessa (≥ 2 mm)"]],
         },
       };
 
